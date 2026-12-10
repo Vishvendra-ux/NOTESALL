@@ -167,9 +167,14 @@ export default function UploadNoteModal({
         const { data: branchList } = await hierarchyService.getBranches({ courseId: selectedCourseId });
         setBranches(branchList || []);
 
-        const targetBranch = prefilledBranch || branchList?.find(b => b.shortCode === 'CSE') || branchList?.[0];
+        const matchingPrefilled = prefilledBranch
+          ? branchList?.find(b => b._id === prefilledBranch._id)
+          : null;
+        const targetBranch = matchingPrefilled || branchList?.find(b => b.shortCode === 'CSE') || branchList?.[0];
         if (targetBranch) {
           setSelectedBranchId(targetBranch._id);
+        } else {
+          setSelectedBranchId('');
         }
       } catch (err) {
         console.error('Error loading branches:', err);

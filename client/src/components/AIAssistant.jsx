@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useContext } from 'react';
 import { Bot, X, Send, Sparkles, FileText, ArrowRight, Loader2, RotateCcw, Compass, ExternalLink, MapPin, Zap } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { aiService, getAuthToken } from '../services/api';
+import { AuthContext } from '../context/AuthContext';
 
 const STARTER_PROMPTS = [
   'Explain Process Synchronization in OS',
@@ -24,6 +25,13 @@ export default function AIAssistant() {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const navigate = useNavigate();
+  const { user, logout } = useContext(AuthContext);
+
+  const handleSignInFromDemo = () => {
+    logout();
+    setIsOpen(false);
+    navigate('/login');
+  };
 
   useEffect(() => {
     if (isOpen && getAuthToken()) {
@@ -168,7 +176,7 @@ export default function AIAssistant() {
   const formatBold = (str) => {
     const escaped = escapeHtml(str);
     return escaped
-      .replace(/\[([^\]]+)\]\((\/[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
+      .replace(/\[([^\]]+)\]\((\/(?!\/)[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
       .replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
       .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-indigo-700">$1</code>');
   };
@@ -228,15 +236,25 @@ export default function AIAssistant() {
           <div className="bg-indigo-950 px-4 py-1.5 border-b border-indigo-900/60 flex items-center justify-between text-[11px] text-indigo-200 shrink-0">
             <span className="flex items-center gap-1.5 font-medium">
               <Zap size={12} className={quota?.isPro ? "text-amber-400" : "text-indigo-400"} />
-              {quota?.isPro ? (
+              {user?.isDemo || quota?.isDemo ? (
+                <span className="text-amber-300 font-bold">Demo Mode · Read-Only</span>
+              ) : quota?.isPro ? (
                 <span className="text-amber-300 font-bold">NOTESX Pro • Unlimited Questions</span>
               ) : (
                 <span>Daily Quota: <strong className="text-white font-semibold">{quota?.remaining !== null && quota?.remaining !== undefined ? quota.remaining : 15}</strong> of {quota?.limit || 15} free questions left</span>
               )}
             </span>
-            {quota && !quota.isPro && quota.remaining <= 3 && (
+            {user?.isDemo || quota?.isDemo ? (
+              <button
+                type="button"
+                onClick={handleSignInFromDemo}
+                className="text-[10px] font-bold text-amber-200 underline hover:text-white cursor-pointer"
+              >
+                Sign in with Google
+              </button>
+            ) : quota && !quota.isPro && quota.remaining <= 3 ? (
               <span className="text-[10px] text-amber-300 font-bold animate-pulse">Low free quota</span>
-            )}
+            ) : null}
           </div>
 
           {/* Messages Area */}

@@ -51,11 +51,11 @@ function validateRow(raw) {
   }
 
   const options = Array.isArray(raw.options)
-    ? raw.options.map((option) => String(option ?? '').trim()).filter(Boolean)
+    ? raw.options.map((option) => stripDangerousHtml(String(option ?? '').trim()).trim()).filter(Boolean)
     : [];
   if (options.length < 2) return { error: 'MCQ requires at least 2 non-empty options' };
 
-  const correctAnswer = String(raw.correctAnswer ?? '').trim();
+  const correctAnswer = stripDangerousHtml(String(raw.correctAnswer ?? '').trim()).trim();
   if (!correctAnswer) return { error: 'correctAnswer is required' };
   if (!options.includes(correctAnswer)) {
     return { error: 'correctAnswer must exactly match one of the options' };

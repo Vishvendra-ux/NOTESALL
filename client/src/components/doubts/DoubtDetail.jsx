@@ -82,6 +82,7 @@ export default function DoubtDetail() {
       }));
     } catch (err) {
       console.error('Vote failed:', err);
+      if (err.response?.data?.message) alert(err.response.data.message);
     }
   };
 
@@ -99,6 +100,7 @@ export default function DoubtDetail() {
       }));
     } catch (err) {
       console.error('Bookmark failed:', err);
+      if (err.response?.data?.message) alert(err.response.data.message);
     }
   };
 
@@ -139,6 +141,7 @@ export default function DoubtDetail() {
       }));
     } catch (err) {
       console.error('Answer vote failed:', err);
+      if (err.response?.data?.message) alert(err.response.data.message);
     }
   };
 
@@ -560,7 +563,7 @@ export default function DoubtDetail() {
                     {doubt.tags.map((tag) => (
                       <Link
                         key={tag}
-                        to={`/doubts?tag=${tag}`}
+                        to={`/doubts?tag=${encodeURIComponent(tag)}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700 transition"
                       >
                         <Tag size={11} className="opacity-60" />

@@ -157,7 +157,7 @@ exports.get = async (req, res, next) => {
     const doubt = await Doubt.findByIdAndUpdate(
       req.params.id,
       { $inc: { views: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('askerId', 'name profilePhoto reputation badges collegeName isBot');
 
     if (!doubt) {
@@ -236,17 +236,17 @@ exports.create = async (req, res, next) => {
       : [];
 
     const doubt = await Doubt.create({
-      title: title.trim(),
-      description: description.trim(),
+      title: title.trim().slice(0, 300),
+      description: description.trim().slice(0, 10000),
       subjectName: typeof subjectName === 'string' && subjectName.trim() ? subjectName.trim() : 'Operating Systems',
-      topic: typeof topic === 'string' ? topic.trim() : '',
+      topic: typeof topic === 'string' ? topic.trim().slice(0, 120) : '',
       tags: processedTags,
       examCategory: typeof examCategory === 'string' && examCategory.trim() ? examCategory.trim() : 'GATE CSE',
-      examYear: typeof examYear === 'string' ? examYear.trim() : '',
+      examYear: typeof examYear === 'string' ? examYear.trim().slice(0, 20) : '',
       questionType: typeof questionType === 'string' && questionType.trim() ? questionType.trim() : 'General',
       marks: Number(marks) || 2,
-      options: Array.isArray(options) ? options : [],
-      correctOption: typeof correctOption === 'string' ? correctOption.trim() : '',
+      options: Array.isArray(options) ? options.slice(0, 10) : [],
+      correctOption: typeof correctOption === 'string' ? correctOption.trim().slice(0, 50) : '',
       attachments: safeAttachments,
       askerId: req.user._id,
       collegeName: req.user.collegeName || ''
@@ -312,6 +312,8 @@ exports.deleteDoubt = async (req, res, next) => {
     });
     await Answer.deleteMany({ doubtId: doubt._id });
     await Doubt.findByIdAndDelete(doubt._id);
+    // Deduct creation reputation to prevent create-delete reputation farming
+    await User.updateOne({ _id: doubt.askerId, reputation: { $gte: 5 } }, { $inc: { reputation: -5 } });
 
     res.json({ message: 'Doubt removed successfully', id: req.params.id });
   } catch (error) {
@@ -361,6 +363,7 @@ exports.upvote = async (req, res, next) => {
     }
 
     const fresh = await Doubt.findById(doubtId).select('upvotes downvotes upvotedBy downvotedBy').lean();
+    if (!fresh) return res.status(404).json({ message: 'Doubt not found' });
     const uid = userId.toString();
     res.json({
       _id: doubt._id,
@@ -415,6 +418,7 @@ exports.downvote = async (req, res, next) => {
     }
 
     const fresh = await Doubt.findById(doubtId).select('upvotes downvotes upvotedBy downvotedBy').lean();
+    if (!fresh) return res.status(404).json({ message: 'Doubt not found' });
     const uid = userId.toString();
     res.json({
       _id: doubt._id,
@@ -551,7 +555,7 @@ exports.generateAiAnswer = async (req, res, next) => {
     const existingAiAnswer = await Answer.findOne({
       doubtId: doubt._id,
       $or: [{ isAiGenerated: true }, { answererId: aiTutor._id }]
-    }).populate('answererId', 'name profilePhoto reputation badges collegeName email isBot');
+    }).populate('answererId', 'name profilePhoto reputation badges collegeName isBot');
 
     if (existingAiAnswer && !regenerate) {
       return res.json({
@@ -600,7 +604,7 @@ exports.generateAiAnswer = async (req, res, next) => {
     }
 
     const populated = await Answer.findById(savedAnswer._id)
-      .populate('answererId', 'name profilePhoto reputation badges collegeName email isBot');
+      .populate('answererId', 'name profilePhoto reputation badges collegeName isBot');
 
     res.status(201).json({
       ...populated.toObject(),

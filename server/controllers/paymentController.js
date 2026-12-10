@@ -79,23 +79,31 @@ exports.handleRazorpayWebhook = async (req, res, next) => {
         return res.status(200).json({ received: true, ignored: 'user_not_found' });
       }
 
-      // Validate currency & amount if present (or enforced via PRO_MIN_AMOUNT_PAISE)
+      // Validate currency & minimum Pro price (fail closed in production if PRO_MIN_AMOUNT_PAISE is unset)
       const currency = paymentEntity.currency || subEntity.currency;
       if (currency !== undefined && String(currency).toUpperCase() !== 'INR') {
         return res.status(400).json({ message: 'Unsupported payment currency.' });
       }
       const rawAmount = paymentEntity.amount ?? subEntity.amount;
-      const minPaise = Number(process.env.PRO_MIN_AMOUNT_PAISE || 0);
+      const configuredMinPaise = Number(process.env.PRO_MIN_AMOUNT_PAISE || 0);
+      const isProd = process.env.NODE_ENV === 'production';
+      if (isProd && (!Number.isFinite(configuredMinPaise) || configuredMinPaise <= 0)) {
+        return res.status(503).json({
+          message: 'Payment plan minimum price (PRO_MIN_AMOUNT_PAISE) is not configured on the server.',
+        });
+      }
+      const minPaise = Number.isFinite(configuredMinPaise) && configuredMinPaise > 0 ? configuredMinPaise : 0;
       if (rawAmount !== undefined) {
         const numericAmount = Number(rawAmount);
         if (!Number.isFinite(numericAmount) || numericAmount <= 0 || (minPaise > 0 && numericAmount < minPaise)) {
           return res.status(400).json({ message: 'Payment amount does not satisfy the Pro plan price.' });
         }
-      } else if (minPaise > 0) {
+      } else if (minPaise > 0 || isProd) {
         return res.status(400).json({ message: 'Payment amount is required.' });
       }
 
       const paymentId = String(paymentEntity.id || subEntity.id || '').trim();
+      let insertedPaymentLock = false;
       if (paymentId) {
         if (user.lastPaymentId === paymentId) {
           return res.status(200).json({ received: true, duplicate: true });
@@ -110,6 +118,7 @@ exports.handleRazorpayWebhook = async (req, res, next) => {
             amount: rawAmount !== undefined ? Number(rawAmount) : null,
             currency: currency ? String(currency).toUpperCase() : '',
           });
+          insertedPaymentLock = true;
         } catch (dupErr) {
           if (dupErr.code === 11000) {
             return res.status(200).json({ received: true, duplicate: true });
@@ -131,7 +140,15 @@ exports.handleRazorpayWebhook = async (req, res, next) => {
       user.proExpiresAt = new Date(baseTime + durationDays * 24 * 60 * 60 * 1000);
       user.proProvider = 'razorpay';
       if (paymentId) user.lastPaymentId = paymentId;
-      await user.save();
+      try {
+        await user.save();
+      } catch (saveErr) {
+        // Release the idempotency lock if saving the user failed transiently so Razorpay's retry succeeds
+        if (insertedPaymentLock && paymentId) {
+          await ProcessedPayment.deleteOne({ paymentId }).catch(() => {});
+        }
+        throw saveErr;
+      }
 
       console.log(`💳 Razorpay (${event}): activated Pro for ${user.email} until ${user.proExpiresAt.toISOString()}`);
       return res.status(200).json({ received: true, activated: true, userId: user._id });

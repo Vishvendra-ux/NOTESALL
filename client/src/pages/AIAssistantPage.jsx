@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useContext } from 'react';
 import { Sparkles, Send, BookOpen, ListChecks, Lightbulb, Route, BarChart3, Plus, FileText, ArrowRight, Loader2, Compass, ChevronRight, MapPin, Zap } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { aiService, getAuthToken } from '../services/api';
+import { AuthContext } from '../context/AuthContext';
 
 const actions = [
   [BookOpen, 'Explain Process Synchronization', 'Break Peterson’s algorithm and semaphores into steps'],
@@ -27,6 +28,12 @@ export default function AIAssistantPage() {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const navigate = useNavigate();
+  const { user, logout } = useContext(AuthContext);
+
+  const handleSignInFromDemo = () => {
+    logout();
+    navigate('/login');
+  };
 
   useEffect(() => {
     if (getAuthToken()) {
@@ -114,7 +121,7 @@ export default function AIAssistantPage() {
   const formatBold = (str) => {
     const escaped = escapeHtml(str);
     return escaped
-      .replace(/\[([^\]]+)\]\((\/[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
+      .replace(/\[([^\]]+)\]\((\/(?!\/)[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
       .replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
       .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-xs text-indigo-700 font-semibold">$1</code>');
   };
@@ -180,9 +187,13 @@ export default function AIAssistantPage() {
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold text-white">
               <Zap size={13} className={quota?.isPro ? "text-amber-400" : "text-indigo-400"} />
-              {quota?.isPro ? "Pro Plan" : "Daily Free Quota"}
+              {user?.isDemo || quota?.isDemo ? "Demo Mode" : quota?.isPro ? "Pro Plan" : "Daily Free Quota"}
             </span>
-            {quota?.isPro ? (
+            {user?.isDemo || quota?.isDemo ? (
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-400/30">
+                READ-ONLY
+              </span>
+            ) : quota?.isPro ? (
               <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-400/30">
                 UNLIMITED
               </span>
@@ -193,7 +204,20 @@ export default function AIAssistantPage() {
             )}
           </div>
 
-          {!quota?.isPro && (
+          {(user?.isDemo || quota?.isDemo) ? (
+            <div className="mt-3 space-y-2">
+              <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                AI chat is disabled in One-Time Demo Mode. Sign in with Google for 15 free daily AI Tutor questions!
+              </p>
+              <button
+                type="button"
+                onClick={handleSignInFromDemo}
+                className="w-full rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-1.5 text-[11px] transition cursor-pointer"
+              >
+                Sign in with Google →
+              </button>
+            </div>
+          ) : !quota?.isPro && (
             <div className="mt-3">
               <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
                 <span>Free questions</span>

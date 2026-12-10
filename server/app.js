@@ -33,6 +33,11 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: true }));
+// Express 5 leaves req.body undefined on empty/non-JSON requests; normalize to {} so handlers never throw TypeError
+app.use((req, res, next) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 
 app.use(cors({
   origin: (origin, callback) => {

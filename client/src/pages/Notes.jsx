@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { hierarchyService, notesService } from '../services/api';
+import { resolveAssetUrl } from '../utils/url';
 
 // Components
 import BreadcrumbNav from '../components/notes/BreadcrumbNav';
@@ -753,20 +754,24 @@ export default function Notes({ openUpload = false }) {
       setTimeout(() => setSuccessBanner(''), 3000);
     } catch (err) {
       console.error('Bookmark error:', err);
+      const msg = err.response?.data?.message || 'Could not update bookmark. Please try again.';
+      setSuccessBanner(msg);
+      setTimeout(() => setSuccessBanner(''), 4000);
     }
   };
 
   const handleDownloadNote = async (note) => {
     const noteId = note._id || note.id;
-    const targetUrl = note.externalLink || note.fileUrl;
+    const targetUrl = note.isExternalLink ? (note.externalLink || note.fileUrl) : (note.fileUrl || note.externalLink);
     try {
       const { data } = await notesService.download(noteId);
-      const url = data?.downloadUrl || targetUrl;
-      if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer');
+      const safeUrl = resolveAssetUrl(data?.downloadUrl || targetUrl);
+      if (safeUrl) {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
       }
-    } catch (err) {
-      if (targetUrl) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    } catch {
+      const safeFallback = resolveAssetUrl(targetUrl);
+      if (safeFallback) window.open(safeFallback, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -1014,7 +1019,7 @@ export default function Notes({ openUpload = false }) {
           isOpen={showUploadModal}
           onClose={() => {
             setShowUploadModal(false);
-            if (routeNoteId === 'upload') {
+            if (openUpload || routeNoteId === 'upload') {
               navigate('/notes');
             }
           }}
@@ -1028,7 +1033,7 @@ export default function Notes({ openUpload = false }) {
             setNotes(prev => [newNote, ...prev]);
             setSuccessBanner(`“${newNote.title}” successfully published!`);
             setTimeout(() => setSuccessBanner(''), 4000);
-            if (routeNoteId === 'upload') {
+            if (openUpload || routeNoteId === 'upload') {
               navigate('/notes');
             }
           }}

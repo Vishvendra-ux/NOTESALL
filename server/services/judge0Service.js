@@ -351,7 +351,10 @@ async function pollJudge0Submission(apiUrl, headers, token) {
   for (let attempt = 0; attempt < 5; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     try {
-      const res = await fetch(`${apiUrl}/submissions/${token}?base64_encoded=false`, { headers });
+      const res = await fetch(`${apiUrl}/submissions/${token}?base64_encoded=false`, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.status && data.status.id > 2) {
@@ -413,9 +416,11 @@ async function executeTestCase({ code, language, questionId, input, expectedOutp
     });
 
     const actualOutput = (result.stdout || '').trim();
+    // Only accept clean Judge0 Accepted (3), or Wrong Answer (4) when normalized output matches (e.g. JSON spacing).
+    // Never pass crashed, TLE, MLE, or Compilation Error submissions (statusId >= 5).
     const passed =
       result.statusId === 3 ||
-      normalizeOutput(actualOutput) === normalizeOutput(expectedOutput);
+      (result.statusId === 4 && normalizeOutput(actualOutput) === normalizeOutput(expectedOutput));
 
     return {
       caseNum: 1,

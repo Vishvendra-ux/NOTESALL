@@ -262,8 +262,8 @@ function renderInlineFormatting(text) {
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
       const url = linkMatch[2].trim();
-      // Anti-XSS: only allow http, https, mailto, tel, single-slash relative paths (blocking //protocol-relative), and hashes
-      const isSafeUrl = /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(url);
+      // Anti-XSS: only allow http, https, mailto, tel, single-slash relative paths (blocking // and /\), and hashes
+      const isSafeUrl = /^(https?:\/\/|mailto:|tel:|\/(?![/\\])|#)/i.test(url);
       
       if (!isSafeUrl) {
         return <span key={index} className="text-slate-500 italic">[{linkMatch[1]} (blocked link)]</span>;

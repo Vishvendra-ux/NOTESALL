@@ -1,17 +1,15 @@
 const app = require('./app');
 const connectDB = require('./config/db');
 
-// Connect to database
-connectDB();
-
 const INSECURE_SECRETS = [
   'supersecretjwtkey_replace_in_production',
+  'replace_with_strong_random_secret_at_least_32_characters',
   'secret',
   'jwtsecret',
   '123456'
 ];
 
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || INSECURE_SECRETS.includes(process.env.JWT_SECRET)) {
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || INSECURE_SECRETS.includes(process.env.JWT_SECRET.trim())) {
   if (process.env.NODE_ENV === 'production') {
     console.error('FATAL: A cryptographically strong JWT_SECRET (at least 32 characters) is required in production.');
     process.exit(1);
@@ -19,6 +17,9 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || INSECURE_SE
     console.warn('⚠️  SECURITY WARNING: Using placeholder or weak JWT_SECRET in development. Set a strong secret in .env before deploying to production.');
   }
 }
+
+// Connect to database
+connectDB();
 
 const http = require('http');
 const socketIo = require('socket.io');
@@ -53,8 +54,8 @@ server.listen(PORT, () => {
 });
 
 // Handle unhandled promise rejections
-process.on('unhandledRejection', (err, promise) => {
-  console.log(`Error: ${err.message}`);
+process.on('unhandledRejection', (err) => {
+  console.error(`Unhandled Rejection: ${err?.message || String(err)}`);
   // Close server & exit process (with a hard exit fallback in case close stalls)
   server.close(() => process.exit(1));
   setTimeout(() => process.exit(1), 5000).unref();

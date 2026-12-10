@@ -16,7 +16,11 @@ export const AuthProvider = ({ children }) => {
           setUser(res.data);
         } catch (error) {
           console.error('Failed to fetch user', error);
-          clearAuthToken();
+          const status = error.response?.status;
+          // Only clear stored token on real auth rejections, not transient Render cold-start timeouts / 5xx errors
+          if (status === 401 || status === 403) {
+            clearAuthToken();
+          }
         }
       }
       setLoading(false);

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { AuthContext } from '../../context/AuthContext';
 import { contestService } from '../../services/api';
+import { copyToClipboard } from '../../utils/url';
 import { BotBadge, RealDataBanner } from '../BotBadge';
 
 const COLLEGES_LIST = [
@@ -127,11 +128,13 @@ export default function CodingProfileTrackerSection() {
     }
   };
 
-  const handleCopyVerifyCode = (code) => {
+  const handleCopyVerifyCode = async (code) => {
     if (!code) return;
-    navigator.clipboard.writeText(code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    }
   };
 
   return (
@@ -454,7 +457,7 @@ export default function CodingProfileTrackerSection() {
                   const rank = idx + 1;
                   const isMyCollege =
                     user?.collegeName &&
-                    col.collegeName.toLowerCase() === user.collegeName.toLowerCase();
+                    (col.collegeName || '').toLowerCase() === user.collegeName.toLowerCase();
 
                   return (
                     <tr
@@ -621,7 +624,7 @@ export default function CodingProfileTrackerSection() {
                             <div>
                               <div className="flex items-center gap-1.5 mb-1">
                                 <a
-                                  href={`https://leetcode.com/u/${handles.leetcode}`}
+                                  href={`https://leetcode.com/u/${encodeURIComponent(handles.leetcode)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="font-extrabold text-slate-800 dark:text-slate-200 hover:text-indigo-600 inline-flex items-center gap-1"
@@ -657,7 +660,7 @@ export default function CodingProfileTrackerSection() {
                             <div>
                               <div className="flex items-center gap-1.5 mb-1">
                                 <a
-                                  href={`https://codeforces.com/profile/${handles.codeforces}`}
+                                  href={`https://codeforces.com/profile/${encodeURIComponent(handles.codeforces)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="font-extrabold text-slate-800 dark:text-slate-200 hover:text-rose-600 inline-flex items-center gap-1"
@@ -685,7 +688,7 @@ export default function CodingProfileTrackerSection() {
                             <div>
                               <div className="flex items-center gap-1.5 mb-1">
                                 <a
-                                  href={`https://www.codechef.com/users/${handles.codechef}`}
+                                  href={`https://www.codechef.com/users/${encodeURIComponent(handles.codechef)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="font-extrabold text-slate-800 dark:text-slate-200 hover:text-amber-700 inline-flex items-center gap-1"

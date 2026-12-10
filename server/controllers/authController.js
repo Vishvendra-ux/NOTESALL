@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { sanitizeOptionalHttpUrl } = require('../utils/urlValidator');
+const { sanitizeOptionalHttpUrl, isSafeHttpUrl } = require('../utils/urlValidator');
 
 const DEMO_ACCOUNT_EMAIL = 'demo@notesx.edu';
 const DEMO_SESSION_TTL = '2h';
@@ -142,12 +142,12 @@ const login = async (req, res, next) => {
 // @route   POST /api/auth/google
 // @access  Public
 const googleLogin = async (req, res, next) => {
-  const { credential, token, idToken, name, email, picture } = req.body || {};
+  const { credential, token, idToken, name, email } = req.body || {};
 
   try {
     let verifiedEmail = null;
-    let verifiedName = name;
-    let verifiedPicture = picture;
+    let verifiedName = typeof name === 'string' ? name.trim().slice(0, 100) : '';
+    let verifiedPicture = '';
 
     const rawToken = credential || token || idToken;
     const configuredClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -166,12 +166,12 @@ const googleLogin = async (req, res, next) => {
           audience: configuredClientId,
         });
         const payload = ticket ? ticket.getPayload() : null;
-        if (payload && payload.email && payload.email_verified !== false) {
+        if (payload && payload.email && payload.email_verified === true) {
           verifiedEmail = payload.email.toLowerCase().trim();
           verifiedName = payload.name || verifiedName;
-          verifiedPicture = payload.picture || verifiedPicture;
+          verifiedPicture = isSafeHttpUrl(payload.picture) ? payload.picture : '';
         }
-      } catch (tokenErr) {
+      } catch {
         return res.status(401).json({
           message: 'Invalid or expired Google credential token.'
         });
@@ -184,7 +184,7 @@ const googleLogin = async (req, res, next) => {
       }
     }
 
-    // In development mode only: allow student accounts for testing
+    // In development mode only: allow non-privileged student accounts for testing
     if (!verifiedEmail) {
       const cleanEmail = typeof email === 'string' ? email.toLowerCase().trim() : '';
       const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
@@ -198,6 +198,12 @@ const googleLogin = async (req, res, next) => {
 
       const isDevDemo = process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEMO_USER === 'true' && cleanEmail;
       if (isDevDemo) {
+        const existingPrivileged = await User.findOne({ email: cleanEmail }).select('role isPro').lean();
+        if (existingPrivileged && (existingPrivileged.role !== 'student' || existingPrivileged.isPro)) {
+          return res.status(403).json({
+            message: 'Privileged or Pro accounts cannot use development bypass sign-in.'
+          });
+        }
         verifiedEmail = cleanEmail;
         verifiedName = verifiedName || cleanEmail.split('@')[0].replace(/[\._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
       } else {
@@ -210,7 +216,7 @@ const googleLogin = async (req, res, next) => {
     let user = await User.findOne({ email: verifiedEmail });
 
     if (!user) {
-      const dummyPassword = await bcrypt.hash(Date.now().toString() + Math.random().toString(), 10);
+      const dummyPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
       user = await User.create({
         name: verifiedName || 'Google Learner',
         email: verifiedEmail,
@@ -262,26 +268,34 @@ const demoLogin = async (req, res) => {
 
     if (!user) {
       const randomPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
-      user = await User.create({
-        name: 'Demo Explorer',
-        email: DEMO_ACCOUNT_EMAIL,
-        password: randomPassword,
-        role: 'student',
-        bio: 'Exploring NOTESX with a temporary one-time guest pass.',
-        collegeName: 'GLA University',
-        course: 'B.Tech CSE',
-        year: '3rd Year',
-        semester: 'Semester 5',
-        careerGoal: 'Full-Stack Software Engineer',
-        skills: ['DSA', 'React', 'Node.js', 'MongoDB', 'Operating Systems'],
-        reputation: 240,
-        badges: ['👀 Guest Explorer', '🎓 Onboarded Student'],
-        isVerified: true,
-        isPro: false,
-        isOnboarded: true,
-        isDemo: true,
-      });
-      console.log(`✅ One-time Guest Demo Account initialized: ${user.email}`);
+      try {
+        user = await User.create({
+          name: 'Demo Explorer',
+          email: DEMO_ACCOUNT_EMAIL,
+          password: randomPassword,
+          role: 'student',
+          bio: 'Exploring NOTESX with a temporary one-time guest pass.',
+          collegeName: 'GLA University',
+          course: 'B.Tech CSE',
+          year: '3rd Year',
+          semester: 'Semester 5',
+          careerGoal: 'Full-Stack Software Engineer',
+          skills: ['DSA', 'React', 'Node.js', 'MongoDB', 'Operating Systems'],
+          reputation: 240,
+          badges: ['👀 Guest Explorer', '🎓 Onboarded Student'],
+          isVerified: true,
+          isPro: false,
+          isOnboarded: true,
+          isDemo: true,
+        });
+        console.log(`✅ One-time Guest Demo Account initialized: ${user.email}`);
+      } catch (createErr) {
+        if (createErr.code === 11000) {
+          user = await User.findOne({ email: DEMO_ACCOUNT_EMAIL });
+        } else {
+          throw createErr;
+        }
+      }
     } else {
       // Self-heal invariants: demo account is always a non-Pro, onboarded student
       let dirty = false;
@@ -398,14 +412,25 @@ const completeStudentOnboarding = async (req, res, next) => {
 
     user.isOnboarded = true;
 
-    // If student provided handles, attempt initial sync
+    // If student provided handles, attempt initial sync (respecting 5-min cooldown & resetting verification on handle change)
     const hasAnyHandle = Boolean(
       user.codingProfiles.handles.leetcode ||
       user.codingProfiles.handles.codeforces ||
       user.codingProfiles.handles.codechef
     );
 
-    if (hasAnyHandle && handlesChanged) {
+    if (handlesChanged) {
+      // Never retain Verified Coder badge after changing handles
+      user.codingProfiles.isVerifiedCoder = false;
+    }
+
+    const ONBOARDING_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+    const prevSyncTs = user.codingProfiles.lastSyncedAt
+      ? new Date(user.codingProfiles.lastSyncedAt).getTime()
+      : 0;
+    const canSyncNow = !prevSyncTs || (Date.now() - prevSyncTs >= ONBOARDING_SYNC_COOLDOWN_MS);
+
+    if (hasAnyHandle && handlesChanged && canSyncNow) {
       try {
         const [lcStats, cfStats, ccStats] = await Promise.all([
           fetchLeetCodeStats(user.codingProfiles.handles.leetcode),
@@ -418,9 +443,9 @@ const completeStudentOnboarding = async (req, res, next) => {
         const liveCc = ccStats?.source === 'live' ? ccStats : null;
 
         if (liveLc || liveCf || liveCc) {
-          if (liveLc) user.codingProfiles.leetcode = liveLc;
-          if (liveCf) user.codingProfiles.codeforces = liveCf;
-          if (liveCc) user.codingProfiles.codechef = liveCc;
+          user.codingProfiles.leetcode = liveLc || { easy: 0, medium: 0, hard: 0, totalSolved: 0, rating: 0, contestsAttended: 0, globalRanking: 0 };
+          user.codingProfiles.codeforces = liveCf || { rating: 0, maxRating: 0, rank: 'Unrated', totalSolved: 0 };
+          user.codingProfiles.codechef = liveCc || { rating: 0, maxRating: 0, stars: '1★', totalSolved: 0 };
 
           const { codingScore, totalProblemsSolved } = calculateUnifiedCodingScore({
             leetcode: liveLc,

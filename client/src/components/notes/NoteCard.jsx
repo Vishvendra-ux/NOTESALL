@@ -3,6 +3,7 @@ import {
   FileText, Download, Eye, Star, User, Bookmark, MoreVertical, 
   Flag, Check, ExternalLink, Sparkles, Globe 
 } from 'lucide-react';
+import { resolveAssetUrl } from '../../utils/url';
 
 export default function NoteCard({
   note,
@@ -61,12 +62,13 @@ export default function NoteCard({
   const handleDownloadClick = async (e) => {
     e.stopPropagation();
     setDownloading(true);
-    const targetUrl = note.externalLink || note.fileUrl;
+    const targetUrl = note.isExternalLink ? (note.externalLink || note.fileUrl) : (note.fileUrl || note.externalLink);
     try {
       if (onDownload) {
         await onDownload(note);
-      } else if (targetUrl) {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        const safeUrl = resolveAssetUrl(targetUrl);
+        if (safeUrl) window.open(safeUrl, '_blank', 'noopener,noreferrer');
       }
     } finally {
       setTimeout(() => setDownloading(false), 800);

@@ -1,4 +1,5 @@
 const Roadmap = require('../models/Roadmap');
+const { asSafeString } = require('../utils/urlValidator');
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -7,7 +8,11 @@ const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
 // @access  Public
 exports.list = async (req, res, next) => {
   try {
-    const { category, difficulty, search, tag, type } = req.query;
+    const category = asSafeString(req.query.category, '');
+    const difficulty = asSafeString(req.query.difficulty, '');
+    const search = asSafeString(req.query.search, '');
+    const tag = asSafeString(req.query.tag, '');
+    const type = asSafeString(req.query.type, '');
     const query = {};
 
     if (type && type !== 'All' && type !== 'All Roadmaps') {
@@ -65,9 +70,9 @@ exports.get = async (req, res, next) => {
     let roadmap;
 
     if (idOrSlug.match(/^[0-9a-fA-F]{24}$/)) {
-      roadmap = await Roadmap.findByIdAndUpdate(idOrSlug, { $inc: { views: 1 } }, { new: true });
+      roadmap = await Roadmap.findByIdAndUpdate(idOrSlug, { $inc: { views: 1 } }, { returnDocument: 'after' });
     } else {
-      roadmap = await Roadmap.findOneAndUpdate({ slug: idOrSlug }, { $inc: { views: 1 } }, { new: true });
+      roadmap = await Roadmap.findOneAndUpdate({ slug: idOrSlug }, { $inc: { views: 1 } }, { returnDocument: 'after' });
     }
 
     if (!roadmap) {

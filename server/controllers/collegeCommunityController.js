@@ -35,7 +35,7 @@ exports.getCollegePosts = async (req, res, next) => {
     }
 
     const query = college ? { collegeId: college._id } : { collegeSlug: slugOrId.toLowerCase() };
-    const posts = await CommunityPost.find(query).sort({ createdAt: -1 });
+    const posts = await CommunityPost.find(query).sort({ createdAt: -1 }).limit(50);
 
     const currentUserId = req.user?._id;
     const postsWithMeta = posts.map(p => {
@@ -123,6 +123,9 @@ exports.upvotePost = async (req, res, next) => {
     }
 
     const fresh = await CommunityPost.findById(postId);
+    if (!fresh) {
+      return res.status(404).json({ message: 'Post not found' });
+    }
     const result = fresh.toObject();
     result.upvotes = Math.max(0, result.upvotes || 0);
     result.hasUpvoted = hasUpvoted;
@@ -168,7 +171,7 @@ exports.getCollegeEvents = async (req, res, next) => {
     }
 
     const query = college ? { collegeId: college._id } : { collegeSlug: slugOrId.toLowerCase() };
-    const events = await CampusEvent.find(query).sort({ createdAt: -1 });
+    const events = await CampusEvent.find(query).sort({ createdAt: -1 }).limit(50);
 
     res.json(events);
   } catch (error) {
@@ -185,16 +188,17 @@ exports.getCollegeLeaderboard = async (req, res, next) => {
       college = await College.findById(slugOrId);
     }
 
-    let query = {};
-    if (college) {
-      const safeColName = escapeRegex(college.name || '');
-      query = {
-        $or: [
-          { collegeId: college._id },
-          { collegeName: new RegExp(`^${safeColName}$`, 'i') }
-        ]
-      };
+    if (!college) {
+      return res.status(404).json({ message: 'College community not found' });
     }
+
+    const safeColName = escapeRegex(college.name || '');
+    const query = {
+      $or: [
+        { collegeId: college._id },
+        { collegeName: new RegExp(`^${safeColName}$`, 'i') }
+      ]
+    };
 
     const users = await User.find(query)
       .select('name year reputation badges profilePhoto')

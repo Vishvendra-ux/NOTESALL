@@ -1,5 +1,12 @@
 const path = require('path');
+const fs = require('fs');
 const Note = require('../models/Note');
+
+const cleanupUploadedFile = (file) => {
+  if (file && file.path && !file.path.startsWith('http')) {
+    fs.unlink(file.path, () => {});
+  }
+};
 const Subject = require('../models/Subject');
 const Branch = require('../models/Branch');
 const Course = require('../models/Course');
@@ -151,8 +158,8 @@ exports.list = async (req, res, next) => {
 // ── Get Single Note by ID (with View Tracking & Related Notes) ──
 exports.get = async (req, res, next) => {
   try {
-    const note = await Note.findByIdAndUpdate(
-      req.params.id,
+    const note = await Note.findOneAndUpdate(
+      { _id: req.params.id, status: 'approved' },
       { $inc: { views: 1 } },
       { returnDocument: 'after' }
     )
@@ -235,12 +242,14 @@ exports.create = async (req, res, next) => {
     }
 
     if (trimmedLink && !isSafeHttpUrl(trimmedLink)) {
+      cleanupUploadedFile(req.file);
       return res.status(400).json({
         message: 'Invalid link. Please provide a valid URL starting with http:// or https://'
       });
     }
 
     if (typeof title !== 'string' || !title.trim()) {
+      cleanupUploadedFile(req.file);
       return res.status(400).json({ message: 'Note title is required' });
     }
 
@@ -252,32 +261,42 @@ exports.create = async (req, res, next) => {
         createdAt: { $gte: oneDayAgo }
       });
       if (recentUploadsCount >= 15) {
+        cleanupUploadedFile(req.file);
         return res.status(429).json({ message: 'Daily upload quota reached (maximum 15 notes per 24 hours). Please try again tomorrow.' });
       }
     }
 
     // ── Hierarchy Validation ──
     let validatedCourseId = courseId;
+    let validatedCourse = null;
     let validatedBranch = null;
     let validatedSubject = null;
 
     if (branchId) {
       validatedBranch = await Branch.findById(branchId);
       if (!validatedBranch) {
+        cleanupUploadedFile(req.file);
         return res.status(400).json({ message: 'Specified branch does not exist' });
       }
       if (courseId && validatedBranch.courseId.toString() !== courseId.toString()) {
+        cleanupUploadedFile(req.file);
         return res.status(400).json({ message: 'Selected branch does not belong to the selected course' });
       }
       validatedCourseId = validatedBranch.courseId;
     }
 
+    if (validatedCourseId) {
+      validatedCourse = await Course.findById(validatedCourseId).select('name').lean();
+    }
+
     if (subjectId) {
       validatedSubject = await Subject.findById(subjectId);
       if (!validatedSubject) {
+        cleanupUploadedFile(req.file);
         return res.status(400).json({ message: 'Specified subject does not exist' });
       }
       if (validatedBranch && validatedSubject.branchId.toString() !== validatedBranch._id.toString()) {
+        cleanupUploadedFile(req.file);
         return res.status(400).json({ message: 'Selected subject does not belong to the selected branch' });
       }
     }
@@ -329,24 +348,25 @@ exports.create = async (req, res, next) => {
     const semNum = Number.isFinite(parsedSem) && parsedSem >= 1 && parsedSem <= 12 ? parsedSem : 1;
 
     const note = await Note.create({
-      title: title.trim(),
-      description: description ? description.trim() : '',
+      title: title.trim().slice(0, 200),
+      description: typeof description === 'string' ? description.trim().slice(0, 2000) : '',
       courseId: validatedCourseId,
       branchId: validatedBranch ? validatedBranch._id : null,
       subjectId: validatedSubject ? validatedSubject._id : null,
-      course: validatedBranch ? 'B.Tech' : 'Engineering',
-      branch: validatedBranch ? validatedBranch.name : req.body.branch || '',
-      subject: validatedSubject ? validatedSubject.name : req.body.subject || '',
+      course: validatedCourse?.name || (validatedBranch ? 'B.Tech' : 'Engineering'),
+      branch: validatedBranch ? validatedBranch.name : (typeof req.body.branch === 'string' ? req.body.branch.trim() : ''),
+      subject: validatedSubject ? validatedSubject.name : (typeof req.body.subject === 'string' ? req.body.subject.trim() : ''),
       year: `${yrNum}${yrNum === 1 ? 'st' : yrNum === 2 ? 'nd' : yrNum === 3 ? 'rd' : 'th'} Year`,
       yearNumber: yrNum,
       semester: `Semester ${semNum}`,
       semesterNumber: semNum,
-      unit: unit || 'Unit 1',
-      topic: topic || '',
+      unit: typeof unit === 'string' && unit.trim() ? unit.trim() : 'Unit 1',
+      topic: typeof topic === 'string' ? topic.trim() : '',
       tags: parsedTags,
       uploaderId: req.user._id,
       fileUrl: finalFileUrl,
-      externalLink: trimmedLink,
+      // Never persist externalLink alongside an uploaded file (prevents download bait-and-switch)
+      externalLink: isExternal ? trimmedLink : '',
       isExternalLink: isExternal,
       fileType: normType,
       fileSize: finalFileSize,
@@ -375,22 +395,28 @@ exports.create = async (req, res, next) => {
 // ── Download / Access Note with Backend Tracking ──
 exports.download = async (req, res, next) => {
   try {
-    const note = await Note.findByIdAndUpdate(
-      req.params.id,
-      { $inc: { downloadCount: 1 } },
-      { returnDocument: 'after' }
-    );
+    const canTrackDownload = Boolean(req.user && !req.user.isDemo);
+    const note = canTrackDownload
+      ? await Note.findOneAndUpdate(
+          { _id: req.params.id, status: 'approved' },
+          { $inc: { downloadCount: 1 } },
+          { returnDocument: 'after' }
+        )
+      : await Note.findOne({ _id: req.params.id, status: 'approved' });
+
     if (!note) return res.status(404).json({ message: 'Note not found' });
 
-    // Track download record
-    await NoteDownload.create({
-      noteId: note._id,
-      userId: req.user ? req.user._id : null,
-      ip: req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || ''
-    });
+    if (canTrackDownload) {
+      await NoteDownload.create({
+        noteId: note._id,
+        userId: req.user._id,
+        ip: req.ip || req.socket?.remoteAddress || ''
+      });
+    }
 
+    const downloadUrl = note.isExternalLink ? (note.externalLink || note.fileUrl) : (note.fileUrl || note.externalLink);
     res.json({
-      downloadUrl: note.externalLink || note.fileUrl,
+      downloadUrl,
       downloadCount: note.downloadCount
     });
   } catch (error) {
@@ -462,7 +488,7 @@ exports.addOrUpdateReview = async (req, res, next) => {
     if (!numRating || numRating < 1 || numRating > 5) {
       return res.status(400).json({ message: 'Rating must be between 1 and 5 stars' });
     }
-    if (!review || !review.trim()) {
+    if (typeof review !== 'string' || !review.trim()) {
       return res.status(400).json({ message: 'Review description is required' });
     }
 
@@ -537,8 +563,8 @@ exports.getReviews = async (req, res, next) => {
 
 exports.toggleHelpfulReview = async (req, res, next) => {
   try {
-    const exists = await Review.findById(req.params.reviewId).select('_id').lean();
-    if (!exists) return res.status(404).json({ message: 'Review not found' });
+    const exists = await Review.findOne({ _id: req.params.reviewId, noteId: req.params.id }).select('_id').lean();
+    if (!exists) return res.status(404).json({ message: 'Review not found for this note' });
 
     const userId = req.user._id;
 
@@ -571,13 +597,28 @@ exports.toggleHelpfulReview = async (req, res, next) => {
 exports.report = async (req, res, next) => {
   try {
     const { reason, details } = req.body;
-    if (!reason) return res.status(400).json({ message: 'Report reason is required' });
+    if (typeof reason !== 'string' || !reason.trim()) {
+      return res.status(400).json({ message: 'Report reason is required' });
+    }
+
+    const noteExists = await Note.exists({ _id: req.params.id });
+    if (!noteExists) {
+      return res.status(404).json({ message: 'Note not found' });
+    }
+
+    const existingReport = await NoteReport.findOne({
+      noteId: req.params.id,
+      userId: req.user._id
+    }).lean();
+    if (existingReport) {
+      return res.status(409).json({ message: 'You have already reported this note.' });
+    }
 
     const report = await NoteReport.create({
       noteId: req.params.id,
       userId: req.user._id,
-      reason,
-      details: details ? details.trim() : ''
+      reason: reason.trim().slice(0, 120),
+      details: typeof details === 'string' ? details.trim().slice(0, 1000) : ''
     });
 
     res.status(201).json({ message: 'Report received. Our moderation team will review this note.', report });

@@ -16,11 +16,20 @@ const dayBefore = (date) => {
   return dateKey(previous);
 };
 
-const ensureProgress = async (userId) => GateProgress.findOneAndUpdate(
-  { userId },
-  { $setOnInsert: { userId, topics: [], currentStreak: 0, longestStreak: 0, lastActiveDate: '' } },
-  { new: true, upsert: true, setDefaultsOnInsert: true },
-);
+const ensureProgress = async (userId) => {
+  try {
+    return await GateProgress.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId, topics: [], currentStreak: 0, longestStreak: 0, lastActiveDate: '' } },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
+    );
+  } catch (err) {
+    if (err.code === 11000) {
+      return GateProgress.findOne({ userId });
+    }
+    throw err;
+  }
+};
 
 const toResponse = (progress) => {
   const now = new Date();

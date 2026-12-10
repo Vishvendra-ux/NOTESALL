@@ -45,11 +45,11 @@ function sanitizeOptionalHttpUrl(raw, fieldName = 'URL') {
 function stripDangerousHtml(html) {
   if (typeof html !== 'string') return '';
   return html
-    // Remove script, style, iframe, object, embed, form, base, meta tags & contents
-    .replace(/<(script|style|iframe|object|embed|form|applet|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|style|iframe|object|embed|form|applet|base|meta|link)\b[^>]*\/?>/gi, '')
-    // Remove inline event handlers (onclick=, onerror=, onload=, etc.)
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    // Remove script, style, iframe, object, embed, form, applet, svg, math tags & contents
+    .replace(/<(script|style|iframe|object|embed|form|applet|svg|math)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|form|applet|svg|math|base|meta|link)\b[^>]*\/?>/gi, '')
+    // Remove inline event handlers even when preceded by `/` (e.g. <img/onerror=...>)
+    .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ' ')
     // Neutralize javascript:, vbscript:, and data:text/html URIs in href/src/action/xlink:href
     .replace(
       /\b(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^"']*\2/gi,

@@ -131,6 +131,19 @@ export default function Profile() {
         </div>
       )}
 
+      {/* Error Notification Banner (visible outside Edit Modal too, e.g. Resume upload/delete) */}
+      {errorMsg && !isEditing && (
+        <div className="mb-6 flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-5 py-3 text-xs font-bold text-rose-800 shadow-sm animate-slide-up">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="text-rose-600 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg('')} className="text-rose-600 hover:text-rose-800">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Cover & Profile Section */}
       <div className="glass-card overflow-hidden mb-8 border border-slate-200 shadow-md">
         <div className="h-44 w-full bg-gradient-to-r from-indigo-600 via-blue-600 to-purple-600 relative">
@@ -386,7 +399,7 @@ export default function Profile() {
       {/* ── EDIT PROFILE MODAL ── */}
       {isEditing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200 p-6 shadow-2xl animate-slide-up relative">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-3xl border border-slate-200 p-6 shadow-2xl animate-slide-up relative">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
               <div className="flex items-center gap-2">
                 <span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><Edit3 size={16} /></span>
@@ -471,6 +484,9 @@ export default function Profile() {
                     onChange={(e) => setYear(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs font-medium focus:border-indigo-600 focus:bg-white focus:outline-none"
                   >
+                    {year && !['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(year) && (
+                      <option value={year}>{year}</option>
+                    )}
                     <option>1st Year</option>
                     <option>2nd Year</option>
                     <option>3rd Year</option>
@@ -523,7 +539,7 @@ export default function Profile() {
 
               {/* Resume Upload Field */}
               <div className="border-t border-slate-100 pt-4">
-                <label className="block text-xs font-bold text-slate-700 mb-1">Student Resume (PDF / DOCX / TXT)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Student Resume (PDF / DOCX)</label>
                 {user?.resume ? (
                   <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="flex items-center gap-2 truncate">
@@ -531,7 +547,7 @@ export default function Profile() {
                       <span className="text-xs font-bold text-slate-800 truncate">{user.resumeOriginalName || 'Student_Resume.pdf'}</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <a href={user.resume} target="_blank" rel="noreferrer" className="text-xs font-bold text-indigo-600 hover:underline">
+                      <a href={resolveAssetUrl(user.resume)} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-indigo-600 hover:underline">
                         View
                       </a>
                       <button type="button" onClick={handleDeleteResume} className="text-xs font-bold text-rose-600 hover:underline">
@@ -545,7 +561,7 @@ export default function Profile() {
                     <span>{isUploadingResume ? 'Uploading Resume...' : 'Upload Resume File (PDF, DOCX)'}</span>
                     <input
                       type="file"
-                      accept=".pdf,.doc,.docx,.txt"
+                      accept=".pdf,.doc,.docx"
                       className="hidden"
                       disabled={isUploadingResume}
                       onChange={(e) => {

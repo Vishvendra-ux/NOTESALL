@@ -6,6 +6,7 @@ const Semester = require('../models/Semester');
 const Subject = require('../models/Subject');
 const Note = require('../models/Note');
 const escapeRegex = require('../utils/escapeRegex');
+const { asSafeString } = require('../utils/urlValidator');
 
 // ── Course Categories ──
 exports.getCourseCategories = async (req, res, next) => {
@@ -30,7 +31,8 @@ exports.getCourseCategories = async (req, res, next) => {
 // ── Courses (Degrees) ──
 exports.getCourses = async (req, res, next) => {
   try {
-    const { categoryId, category } = req.query;
+    const categoryId = asSafeString(req.query.categoryId, '');
+    const category = asSafeString(req.query.category, '');
     const filter = { isActive: true };
 
     if (categoryId) {
@@ -85,7 +87,11 @@ exports.getCourseByIdOrSlug = async (req, res, next) => {
 // ── Branches ──
 exports.getBranches = async (req, res, next) => {
   try {
-    const { courseId, course, search, category, featured } = req.query;
+    const courseId = asSafeString(req.query.courseId, '');
+    const course = asSafeString(req.query.course, '');
+    const search = asSafeString(req.query.search, '');
+    const category = asSafeString(req.query.category, '');
+    const featured = asSafeString(req.query.featured, '');
     const filter = { isActive: true };
 
     if (courseId) {
@@ -162,7 +168,8 @@ exports.getBranchByIdOrSlug = async (req, res, next) => {
 // ── Years (Dynamic from Course Duration) ──
 exports.getYears = async (req, res, next) => {
   try {
-    const { branchId, courseId } = req.query;
+    const branchId = asSafeString(req.query.branchId, '');
+    const courseId = asSafeString(req.query.courseId, '');
     let targetCourseId = courseId;
 
     if (branchId) {
@@ -208,8 +215,11 @@ exports.getYears = async (req, res, next) => {
 // ── Semesters ──
 exports.getSemesters = async (req, res, next) => {
   try {
-    const { branchId, yearNumber, year } = req.query;
-    const yrNum = parseInt(yearNumber || year || '1', 10);
+    const branchId = asSafeString(req.query.branchId, '');
+    const yearNumber = asSafeString(req.query.yearNumber, '');
+    const year = asSafeString(req.query.year, '');
+    const parsedYr = parseInt(yearNumber || year || '1', 10);
+    const yrNum = Number.isFinite(parsedYr) && parsedYr >= 1 && parsedYr <= 6 ? parsedYr : 1;
 
     const sem1 = (yrNum * 2) - 1;
     const sem2 = yrNum * 2;
@@ -250,14 +260,26 @@ exports.getSemesters = async (req, res, next) => {
 // ── Subjects ──
 exports.getSubjects = async (req, res, next) => {
   try {
-    const { branchId, semesterNumber, semester, yearNumber, search } = req.query;
+    const branchId = asSafeString(req.query.branchId, '');
+    const semesterNumber = asSafeString(req.query.semesterNumber, '');
+    const semester = asSafeString(req.query.semester, '');
+    const yearNumber = asSafeString(req.query.yearNumber, '');
+    const search = asSafeString(req.query.search, '');
     const filter = {};
 
     if (branchId) filter.branchId = branchId;
     if (semesterNumber || semester) {
-      filter.semesterNumber = parseInt(semesterNumber || semester, 10);
+      const parsedSem = parseInt(semesterNumber || semester, 10);
+      if (Number.isFinite(parsedSem) && parsedSem >= 1 && parsedSem <= 12) {
+        filter.semesterNumber = parsedSem;
+      }
     }
-    if (yearNumber) filter.yearNumber = parseInt(yearNumber, 10);
+    if (yearNumber) {
+      const parsedYr = parseInt(yearNumber, 10);
+      if (Number.isFinite(parsedYr) && parsedYr >= 1 && parsedYr <= 6) {
+        filter.yearNumber = parsedYr;
+      }
+    }
 
     if (search) {
       filter.$or = [

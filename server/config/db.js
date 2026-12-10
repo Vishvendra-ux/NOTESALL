@@ -55,11 +55,13 @@ const seedDemoStudentUser = async () => {
         year: '3rd Year',
         semester: 'Semester 5',
         isOnboarded: true,
-        isVerified: true
+        isVerified: true,
+        isDemo: true
       });
       console.log('✅ Demo Student Account Initialized: student.demo@notesx.edu');
-    } else if (!existing.isOnboarded) {
+    } else if (!existing.isOnboarded || !existing.isDemo) {
       existing.isOnboarded = true;
+      existing.isDemo = true;
       await existing.save();
     }
   } catch (err) {

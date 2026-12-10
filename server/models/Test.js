@@ -7,6 +7,7 @@ const testSchema = new mongoose.Schema({
   questions: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Question' }],
   duration: { type: Number, required: true }, // in minutes
   totalMarks: { type: Number, required: true },
+  isOfficial: { type: Boolean, default: false },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Test', testSchema);

@@ -189,6 +189,7 @@ function DoubtList({ user, isAskDirectly = false, searchParams, setSearchParams 
       }));
     } catch (err) {
       console.error('Vote failed:', err);
+      if (err.response?.data?.message) alert(err.response.data.message);
     }
   };
 
@@ -212,6 +213,7 @@ function DoubtList({ user, isAskDirectly = false, searchParams, setSearchParams 
       }));
     } catch (err) {
       console.error('Bookmark toggle failed:', err);
+      if (err.response?.data?.message) alert(err.response.data.message);
     }
   };
 

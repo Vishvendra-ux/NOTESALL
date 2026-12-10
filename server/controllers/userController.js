@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const { sanitizeOptionalHttpUrl } = require('../utils/urlValidator');
@@ -107,9 +109,9 @@ exports.uploadResume = async (req, res, next) => {
     user.resumeOriginalName = req.file.originalname;
     await user.save();
 
-    const updatedUser = await User.findById(user._id).select('-password');
+    const updatedUser = await User.findById(user._id).select('-password -lastPaymentId');
     console.log(`📄 Resume successfully uploaded for ${updatedUser.email}: ${fileUrl}`);
-    res.json(updatedUser);
+    res.json(sanitizeUserDoc(updatedUser));
   } catch (error) {
     next(error);
   }
@@ -127,13 +129,20 @@ exports.deleteResume = async (req, res, next) => {
       });
     }
 
+    const oldResume = user.resume;
     user.resume = '';
     user.resumeOriginalName = '';
     await user.save();
 
-    const updatedUser = await User.findById(user._id).select('-password');
+    // Best-effort removal of local uploaded resume file so deleted PII does not remain downloadable
+    if (oldResume && oldResume.startsWith('/uploads/')) {
+      const localPath = path.join(__dirname, '..', 'uploads', path.basename(oldResume));
+      fs.unlink(localPath, () => {});
+    }
+
+    const updatedUser = await User.findById(user._id).select('-password -lastPaymentId');
     console.log(`🗑️ Resume deleted for ${updatedUser.email}`);
-    res.json(updatedUser);
+    res.json(sanitizeUserDoc(updatedUser));
   } catch (error) {
     next(error);
   }
@@ -180,11 +189,11 @@ exports.togglePro = async (req, res, next) => {
     targetUser.proProvider = setProTo ? 'admin' : '';
     await targetUser.save();
 
-    const updatedUser = await User.findById(targetUser._id).select('-password');
+    const updatedUser = await User.findById(targetUser._id).select('-password -lastPaymentId');
     console.log(`⭐ Pro status updated for ${updatedUser.email}: ${updatedUser.isPro} (by admin ${req.user.email})`);
     res.json({
       message: updatedUser.isPro ? 'Successfully upgraded to NOTESX Pro!' : 'Downgraded to free plan.',
-      user: updatedUser
+      user: sanitizeUserDoc(updatedUser)
     });
   } catch (error) {
     next(error);

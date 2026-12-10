@@ -14,7 +14,7 @@ import {
   EyeOff,
   Share2,
 } from 'lucide-react';
-import { toSafeHttpUrl } from '../../utils/url';
+import { toSafeHttpUrl, copyToClipboard as copyTextToClipboard } from '../../utils/url';
 
 const GAME_THEMES = {
   bgmi: {
@@ -172,9 +172,10 @@ export default function GameRoomCard({
     currentUser &&
     room.players?.some((p) => p.userId === currentUser._id || p.userId?._id === currentUser._id);
 
-  const copyToClipboard = (text, type) => {
+  const copyToClipboard = async (text, type) => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     if (type === 'id') {
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
@@ -207,7 +208,9 @@ export default function GameRoomCard({
   };
 
   const timeAgo = (dateStr) => {
-    const diff = Math.floor((new Date() - new Date(dateStr)) / 60000);
+    const ts = new Date(dateStr).getTime();
+    if (!Number.isFinite(ts)) return 'Recently';
+    const diff = Math.floor((Date.now() - ts) / 60000);
     if (diff < 1) return 'Just now';
     if (diff === 1) return '1m ago';
     if (diff < 60) return `${diff}m ago`;

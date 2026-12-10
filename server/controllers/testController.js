@@ -4,21 +4,47 @@ const Question = require('../models/Question');
 
 const questionPreview = { path: 'questions', select: 'questionText options topic difficulty type marks negativeMarks' };
 
+const accessibleTestFilter = (userId) => ({
+  $or: [{ creatorId: userId }, { isOfficial: true }],
+});
+
 exports.list = async (req, res, next) => {
   try {
-    res.json(await Test.find({ creatorId: req.user._id }).populate(questionPreview).sort({ createdAt: -1 }));
+    res.json(
+      await Test.find(accessibleTestFilter(req.user._id))
+        .populate(questionPreview)
+        .sort({ createdAt: -1 })
+        .limit(50)
+    );
   } catch (error) { next(error); }
 };
 
 exports.get = async (req, res, next) => {
   try {
-    const test = await Test.findOne({ _id: req.params.id, creatorId: req.user._id }).populate(questionPreview);
+    const test = await Test.findOne({
+      _id: req.params.id,
+      ...accessibleTestFilter(req.user._id),
+    }).populate(questionPreview);
     if (!test) return res.status(404).json({ message: 'Test not found' });
     res.json(test);
   } catch (error) { next(error); }
 };
 
-exports.create = async (req, res, next) => { try { const test = await Test.create({ ...req.body, creatorId: req.user._id }); res.status(201).json(test); } catch (error) { next(error); } };
+exports.create = async (req, res, next) => {
+  try {
+    const { title, description, questions, duration, totalMarks } = req.body;
+    const test = await Test.create({
+      title,
+      description,
+      questions,
+      duration,
+      totalMarks,
+      creatorId: req.user._id,
+      isOfficial: req.user.role === 'admin' || req.user.role === 'moderator',
+    });
+    res.status(201).json(test);
+  } catch (error) { next(error); }
+};
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -90,7 +116,7 @@ exports.customize = async (req, res, next) => {
     const stopWords = new Set(['about', 'after', 'and', 'basic', 'basics', 'from', 'into', 'other', 'system', 'systems', 'their', 'these', 'through', 'using', 'with', 'data', 'design']);
     const words = safeTerms.flatMap((term) => term.match(/[a-z0-9]{5,}/gi) || [])
       .filter((word) => !stopWords.has(word.toLowerCase()));
-    const searchableTerms = [...new Set([...safeTerms, ...words])].slice(0, 500);
+    const searchableTerms = [...new Set([...safeTerms, ...words])].slice(0, 60);
     filter.topic = { $in: searchableTerms.map((term) => new RegExp(escapeRegex(term), 'i')) };
 
     const pool = (await Question.find(filter)
@@ -142,7 +168,10 @@ exports.customize = async (req, res, next) => {
 
 exports.submit = async (req, res, next) => {
   try {
-    const test = await Test.findOne({ _id: req.params.id, creatorId: req.user._id }).populate('questions');
+    const test = await Test.findOne({
+      _id: req.params.id,
+      ...accessibleTestFilter(req.user._id),
+    }).populate('questions');
     if (!test) return res.status(404).json({ message: 'Test not found' });
     const previousAttempt = await TestAttempt.findOne({ userId: req.user._id, testId: test._id, status: 'Completed' });
     if (previousAttempt) {
@@ -172,7 +201,20 @@ exports.submit = async (req, res, next) => {
     }
 
     const grade = gradeAnswers(test.questions, answers);
-    const attempt = await TestAttempt.create({ userId: req.user._id, testId: test._id, answers, score: grade.score, status: 'Completed', endTime: new Date() });
+    let attempt;
+    try {
+      attempt = await TestAttempt.create({ userId: req.user._id, testId: test._id, answers, score: grade.score, status: 'Completed', endTime: new Date() });
+    } catch (dupErr) {
+      if (dupErr.code === 11000) {
+        const existing = await TestAttempt.findOne({ userId: req.user._id, testId: test._id });
+        if (existing) {
+          const existingGrade = gradeAnswers(test.questions, normalizeAnswers(existing.answers));
+          const existingAcc = existingGrade.attemptedCount ? Math.round((existingGrade.correctCount / existingGrade.attemptedCount) * 100) : 0;
+          return res.json({ attempt: existing, ...existingGrade, totalMarks: test.totalMarks, accuracy: existingAcc });
+        }
+      }
+      throw dupErr;
+    }
     const accuracy = grade.attemptedCount ? Math.round((grade.correctCount / grade.attemptedCount) * 100) : 0;
     res.status(201).json({ attempt, ...grade, totalMarks: test.totalMarks, accuracy });
   } catch (error) { next(error); }

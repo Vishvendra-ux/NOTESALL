@@ -68,11 +68,15 @@ export default function GateQuestionAdmin() {
       return;
     }
     if (fillMissing) {
-      questions = questions.map((q) => ({
-        ...q,
-        subjectId: q.subjectId || fillSubject,
-        topicId: q.topicId || fillTopic
-      }));
+      questions = questions.map((q) =>
+        q && typeof q === 'object' && !Array.isArray(q)
+          ? {
+              ...q,
+              subjectId: q.subjectId || fillSubject,
+              topicId: q.topicId || fillTopic
+            }
+          : q
+      );
     }
     setBusy(true);
     try {

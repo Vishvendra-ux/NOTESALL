@@ -346,7 +346,7 @@ const emitSocket = (req, event, data) => {
 };
 
 // GET /api/games/famous
-exports.getFamousGames = async (req, res) => {
+exports.getFamousGames = async (req, res, next) => {
   try {
     const now = new Date();
     // Count active rooms per gameId
@@ -367,13 +367,12 @@ exports.getFamousGames = async (req, res) => {
 
     res.json({ success: true, games: gamesWithCounts });
   } catch (error) {
-    console.error('Error fetching famous games:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch games' });
+    next(error);
   }
 };
 
 // GET /api/games/rooms
-exports.getRooms = async (req, res) => {
+exports.getRooms = async (req, res, next) => {
   try {
     const gameId = asSafeString(req.query.gameId, '');
     const status = asSafeString(req.query.status, '');
@@ -405,7 +404,7 @@ exports.getRooms = async (req, res) => {
       ];
     }
 
-    let rooms = await GameRoom.find(query).sort({ createdAt: -1 }).lean();
+    let rooms = await GameRoom.find(query).sort({ createdAt: -1 }).limit(100).lean();
 
     // If zero rooms and no search filter, auto-seed starter rooms so student sees activity.
     // Dev convenience only, and once per process so concurrent cold-start
@@ -439,13 +438,12 @@ exports.getRooms = async (req, res) => {
       rooms: formattedRooms,
     });
   } catch (error) {
-    console.error('Error fetching game rooms:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch game rooms' });
+    next(error);
   }
 };
 
 // POST /api/games/rooms
-exports.createRoom = async (req, res) => {
+exports.createRoom = async (req, res, next) => {
   try {
     const {
       gameId,
@@ -520,13 +518,12 @@ exports.createRoom = async (req, res) => {
       room: newRoom,
     });
   } catch (error) {
-    console.error('Error creating game room:', error);
-    res.status(500).json({ success: false, message: error.message || 'Failed to create game room' });
+    next(error);
   }
 };
 
 // POST /api/games/rooms/:id/join
-exports.joinRoom = async (req, res) => {
+exports.joinRoom = async (req, res, next) => {
   try {
     // Atomic join: the capacity and not-already-joined checks are evaluated
     // under Mongo's document lock, so concurrent joins cannot overshoot
@@ -587,13 +584,12 @@ exports.joinRoom = async (req, res) => {
       room,
     });
   } catch (error) {
-    console.error('Error joining game room:', error);
-    res.status(500).json({ success: false, message: 'Failed to join game room' });
+    next(error);
   }
 };
 
 // POST /api/games/rooms/:id/leave
-exports.leaveRoom = async (req, res) => {
+exports.leaveRoom = async (req, res, next) => {
   try {
     const room = await GameRoom.findById(req.params.id);
     if (!room) {
@@ -602,7 +598,7 @@ exports.leaveRoom = async (req, res) => {
 
     const userIdStr = req.user._id.toString();
 
-    // If host leaves, either close or keep open
+    // If host leaves, close the room
     if (room.hostId && room.hostId.toString() === userIdStr) {
       room.status = 'CLOSED';
       await room.save();
@@ -613,35 +609,44 @@ exports.leaveRoom = async (req, res) => {
       });
     }
 
-    const wasMember = room.players.some((p) => p.userId && p.userId.toString() === userIdStr);
-    if (!wasMember) {
+    // Atomic pull so concurrent joinRoom/leaveRoom cannot desync players & currentPlayers
+    const updated = await GameRoom.findOneAndUpdate(
+      { _id: req.params.id, 'players.userId': req.user._id },
+      {
+        $pull: { players: { userId: req.user._id } },
+        $inc: { currentPlayers: -1 },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
       return res.status(400).json({ success: false, message: 'You are not a member of this game squad.' });
     }
 
-    room.players = room.players.filter((p) => p.userId && p.userId.toString() !== userIdStr);
-    room.currentPlayers = room.players.length;
-    if (room.status === 'FULL' && room.currentPlayers < room.maxPlayers) {
-      room.status = 'OPEN';
+    const actualCount = updated.players.length;
+    if (updated.currentPlayers !== actualCount || (updated.status === 'FULL' && actualCount < updated.maxPlayers)) {
+      updated.currentPlayers = actualCount;
+      if (updated.status === 'FULL' && actualCount < updated.maxPlayers) {
+        updated.status = 'OPEN';
+      }
+      await updated.save();
     }
 
-    await room.save();
-    emitSocket(req, 'game_room_updated', room);
+    emitSocket(req, 'game_room_updated', updated);
 
     res.json({
       success: true,
       message: 'Left the game squad.',
-      room,
+      room: updated,
     });
   } catch (error) {
-    console.error('Error leaving game room:', error);
-    res.status(500).json({ success: false, message: 'Failed to leave game room' });
+    next(error);
   }
 };
 
 // PATCH /api/games/rooms/:id/status
 const VALID_ROOM_STATUSES = ['OPEN', 'FULL', 'IN_PROGRESS', 'CLOSED'];
 
-exports.updateRoomStatus = async (req, res) => {
+exports.updateRoomStatus = async (req, res, next) => {
   try {
     const { status, roomId, roomPassword, gameMode, notes } = req.body;
     const room = await GameRoom.findById(req.params.id);
@@ -671,13 +676,12 @@ exports.updateRoomStatus = async (req, res) => {
 
     res.json({ success: true, message: 'Room updated successfully!', room });
   } catch (error) {
-    console.error('Error updating game room status:', error);
-    res.status(500).json({ success: false, message: 'Failed to update room' });
+    next(error);
   }
 };
 
 // DELETE /api/games/rooms/:id
-exports.deleteRoom = async (req, res) => {
+exports.deleteRoom = async (req, res, next) => {
   try {
     const room = await GameRoom.findById(req.params.id);
     if (!room) {
@@ -696,8 +700,7 @@ exports.deleteRoom = async (req, res) => {
 
     res.json({ success: true, message: 'Game room deleted successfully.' });
   } catch (error) {
-    console.error('Error deleting game room:', error);
-    res.status(500).json({ success: false, message: 'Failed to delete room' });
+    next(error);
   }
 };
 

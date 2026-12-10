@@ -26,7 +26,7 @@ exports.create = async (req, res, next) => {
     const answer = await Answer.create({
       doubtId,
       answererId: req.user._id,
-      content: content.trim(),
+      content: content.trim().slice(0, 10000),
       attachments: safeAttachments
     });
 
@@ -126,6 +126,7 @@ exports.upvote = async (req, res, next) => {
     }
 
     const fresh = await Answer.findById(answerId).select('upvotes downvotes upvotedBy downvotedBy').lean();
+    if (!fresh) return res.status(404).json({ message: 'Answer not found' });
     const uid = userId.toString();
     res.json({
       _id: answer._id,
@@ -180,6 +181,7 @@ exports.downvote = async (req, res, next) => {
     }
 
     const fresh = await Answer.findById(answerId).select('upvotes downvotes upvotedBy downvotedBy').lean();
+    if (!fresh) return res.status(404).json({ message: 'Answer not found' });
     const uid = userId.toString();
     res.json({
       _id: answer._id,
@@ -214,6 +216,13 @@ exports.deleteAnswer = async (req, res, next) => {
 
     await Comment.deleteMany({ parentId: answer._id, onModel: 'Answer' });
     await Answer.findByIdAndDelete(answer._id);
+
+    // Deduct answer reputation to prevent create-delete reputation farming
+    const repToDeduct = 10 + (wasAccepted ? 15 : 0);
+    await User.updateOne(
+      { _id: answer.answererId, reputation: { $gte: repToDeduct } },
+      { $inc: { reputation: -repToDeduct } }
+    );
 
     // Update Doubt answersCount
     const count = await Answer.countDocuments({ doubtId });

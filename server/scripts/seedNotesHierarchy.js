@@ -95,7 +95,8 @@ const all47BtechBranches = [
 
 async function populateNotesHierarchy({ destructive = false } = {}) {
   // Get or create a sample user for uploading and reviews
-  let adminUser = await User.findOne({ email: 'pratapsinghvishvendra6@gmail.com' });
+  const configuredAdminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+  let adminUser = configuredAdminEmail ? await User.findOne({ email: configuredAdminEmail }) : null;
   if (!adminUser) {
     adminUser = await User.findOne({ role: 'admin' }) || await User.findOne();
   }

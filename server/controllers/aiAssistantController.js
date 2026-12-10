@@ -160,10 +160,10 @@ ${SITE_PAGES.map(p => `- ${p.path} — ${p.name}: ${p.description}`).join('\n')}
 Curriculum Context from NOTESX:
 ${contextText}`;
 
-  // Candidate models to try in order
-  const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const candidateModels = [primaryModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
-  const uniqueModels = [...new Set(candidateModels)];
+  // Candidate models to try in order (valid Gemini Flash models)
+  const primaryModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const candidateModels = [primaryModel, 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const uniqueModels = [...new Set(candidateModels.filter(Boolean))];
 
   for (const model of uniqueModels) {
     try {
@@ -475,6 +475,17 @@ exports.getQuota = async (req, res, next) => {
       return res.status(401).json({ message: 'Authentication required to view AI quota' });
     }
 
+    if (req.user.isDemo) {
+      return res.json({
+        isDemo: true,
+        isPro: false,
+        limit: 0,
+        used: 0,
+        remaining: 0,
+        resetsAt: getNextResetUtc()
+      });
+    }
+
     const isPro = isUserPro(req.user);
     const today = getUtcDateString();
     const usage = await AiUsage.findOne({ user: req.user._id, date: today });
@@ -642,11 +653,11 @@ exports.ask = async (req, res, next) => {
     }
     reservedSlot = reservation;
 
-    // 1b. Resolve active note strictly from MongoDB by validated ObjectId (never trust client-supplied noteContext)
+    // 1b. Resolve active note strictly from MongoDB by validated ObjectId & approved status
     let activeNote = null;
     if (noteId && /^[0-9a-fA-F]{24}$/.test(noteId)) {
       try {
-        activeNote = await Note.findById(noteId).populate('subjectId', 'name').lean();
+        activeNote = await Note.findOne({ _id: noteId, status: 'approved' }).populate('subjectId', 'name').lean();
       } catch {
         activeNote = null;
       }
@@ -833,13 +844,15 @@ async function generateDoubtAiSolution(doubt) {
     : '';
   const officialKeyText = doubt.correctOption ? `\nOfficial Answer Key (if known): ${doubt.correctOption}` : '';
 
+  const safeTitle = String(doubt.title || '').slice(0, 300);
+  const safeDescription = String(doubt.description || '').slice(0, 3000);
   const doubtPrompt = `Solve this academic/engineering doubt step-by-step for a student:
-Title: ${doubt.title}
+Title: ${safeTitle}
 Subject: ${doubt.subjectName || 'Computer Science / Engineering'}
 Topic: ${doubt.topic || 'Core Concept'}
 Exam Category: ${doubt.examCategory || 'GATE / University'} (${doubt.questionType || 'General'}, ${doubt.marks || 2} Marks)
 Question Description:
-${doubt.description}${optionsText}${officialKeyText}
+${safeDescription}${optionsText}${officialKeyText}
 
 Provide:
 1. **Direct Answer / Verdict** at the top.

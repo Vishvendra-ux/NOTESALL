@@ -254,7 +254,7 @@ export default function Contests() {
         language: selectedLanguage,
       });
 
-      setRunResults(Array.isArray(res.data?.results) ? res.data.results : []);
+      setRunResults(Array.isArray(res.data?.results) && res.data.results.length > 0 ? res.data.results : null);
     } catch (err) {
       const message =
         err.response?.data?.message ||
@@ -264,7 +264,7 @@ export default function Contests() {
         title: err.response?.status === 403 ? 'Read-Only Demo Mode' : 'Execution Unavailable',
         message,
       });
-      setRunResults([]);
+      setRunResults(null);
     } finally {
       setRunningCode(false);
     }
@@ -316,17 +316,28 @@ export default function Contests() {
         setIndividualLeaderboard(res.data.leaderboard);
       }
 
-      // Mark question as solved in session
+      if (res.data?.status === 'Already Solved') {
+        setUserSolvedMap((prev) => ({ ...prev, [activeQuestion.id]: true }));
+        if (typeof res.data?.score === 'number') setUserScore(res.data.score);
+        setAlertBanner({
+          type: 'info',
+          title: 'Already Solved',
+          message: res.data.message || `You have already solved ${activeQuestion.title}!`,
+        });
+        return;
+      }
+
+      const awarded = typeof res.data?.pointsAwarded === 'number' ? res.data.pointsAwarded : points;
       setUserSolvedMap((prev) => ({ ...prev, [activeQuestion.id]: true }));
-      setUserScore((prev) => prev + points);
-      if (res.data?.results) {
+      setUserScore((prev) => prev + awarded);
+      if (res.data?.results?.length) {
         setRunResults(res.data.results);
       }
 
       setAlertBanner({
         type: 'success',
         title: 'Accepted! 🎉',
-        message: `+${points} XP awarded to ${studentName}! Your college (${college}) has earned points and moved up the leaderboard!`,
+        message: `+${awarded} XP awarded to ${studentName}! Your college (${college}) has earned points and moved up the leaderboard!`,
         individualRank: res.data?.individualRank,
         collegeRank: res.data?.collegeRank,
       });
@@ -431,6 +442,30 @@ export default function Contests() {
               </span>
             )}
           </div>
+
+          {!arenaOpen && alertBanner && (
+            <div className={`rounded-2xl px-5 py-3 border flex items-center justify-between text-xs font-bold shadow-sm transition-all ${
+              alertBanner.type === 'success'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : alertBanner.type === 'error'
+                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+            }`}>
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} />
+                <span>{alertBanner.title}</span>
+                <span className="font-medium">{alertBanner.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlertBanner(null)}
+                className="opacity-75 hover:opacity-100 cursor-pointer"
+                aria-label="Dismiss notification"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-col gap-4">
             {visibleContests.length > 0 ? (
@@ -568,7 +603,7 @@ export default function Contests() {
                 {collegeLeaderboard.map((lb, index) => {
                   const rank = index + 1;
                   const isTopRank = rank === 1;
-                  const isUserCollege = activeCollege.toLowerCase() === lb.collegeName.toLowerCase();
+                  const isUserCollege = (activeCollege || '').toLowerCase() === (lb.collegeName || '').toLowerCase();
 
                   return (
                     <div 
@@ -633,7 +668,7 @@ export default function Contests() {
               <div className="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 max-h-[500px] overflow-y-auto">
                 {individualLeaderboard.map((student, index) => {
                   const rank = index + 1;
-                  const isCurrent = student.userName.toLowerCase() === activeStudentName.toLowerCase();
+                  const isCurrent = (student.userName || '').toLowerCase() === (activeStudentName || '').toLowerCase();
 
                   return (
                     <div 
@@ -771,8 +806,10 @@ export default function Contests() {
             {/* Alert Banner for submission feedback */}
             {alertBanner && (
               <div className={`px-6 py-3 border-b flex items-center justify-between text-xs font-bold transition-all ${
-                alertBanner.type === 'success' 
-                  ? 'bg-emerald-500 text-white border-emerald-600' 
+                alertBanner.type === 'success'
+                  ? 'bg-emerald-500 text-white border-emerald-600'
+                  : alertBanner.type === 'error'
+                  ? 'bg-rose-600 text-white border-rose-700'
                   : 'bg-indigo-600 text-white border-indigo-700'
               }`}>
                 <div className="flex items-center gap-2">
@@ -800,7 +837,11 @@ export default function Contests() {
                   <button
                     key={q.id}
                     type="button"
-                    onClick={() => setSelectedQuestionIndex(idx)}
+                    onClick={() => {
+                      setSelectedQuestionIndex(idx);
+                      setRunResults(null);
+                      setAlertBanner(null);
+                    }}
                     className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 shrink-0 transition-colors cursor-pointer ${
                       isSelected
                         ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 bg-indigo-50/40'
@@ -953,7 +994,7 @@ export default function Contests() {
                 </div>
 
                 {/* Test Output Panel */}
-                {runResults && (
+                {runResults && runResults.length > 0 && (
                   <div className="border-t border-slate-800 bg-slate-900/95 p-4 max-h-48 overflow-y-auto space-y-2.5">
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className={runResults.every((r) => r.passed) ? 'text-emerald-400' : 'text-rose-400'}>

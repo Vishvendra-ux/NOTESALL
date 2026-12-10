@@ -38,7 +38,8 @@ const populateGateDoubts = async ({ destructive = false } = {}) => {
       });
     }
 
-    let admin = await User.findOne({ email: 'pratapsinghvishvendra6@gmail.com' })
+    const configuredAdminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+    let admin = (configuredAdminEmail ? await User.findOne({ email: configuredAdminEmail }) : null)
       || await User.findOne({ role: 'admin' })
       || student;
 

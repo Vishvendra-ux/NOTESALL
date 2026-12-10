@@ -185,6 +185,9 @@ export default function BuildTogether() {
       }
     } catch (err) {
       console.error('Upvote failed:', err);
+      if (err.response?.data?.message) {
+        alert(err.response.data.message);
+      }
     }
   };
 
@@ -856,11 +859,11 @@ export default function BuildTogether() {
               <p className="text-slate-600 text-sm font-medium leading-relaxed">
                 {selectedProject.tagline}
               </p>
-              {selectedProject.status === 'Completed' && selectedProject.demoUrl && (
+              {selectedProject.status === 'Completed' && toSafeHttpUrl(selectedProject.demoUrl) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                   <span className="mr-1 text-xs font-extrabold text-emerald-900">Project outcome:</span>
-                  <a href={selectedProject.demoUrl} target="_blank" rel="noreferrer" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Open working demo</a>
-                  {selectedProject.githubUrl && <a href={selectedProject.githubUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100">GitHub / README</a>}
+                  <a href={toSafeHttpUrl(selectedProject.demoUrl)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Open working demo</a>
+                  {toSafeHttpUrl(selectedProject.githubUrl) && <a href={toSafeHttpUrl(selectedProject.githubUrl)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100">GitHub / README</a>}
                 </div>
               )}
             </div>

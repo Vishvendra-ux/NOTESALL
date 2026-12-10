@@ -340,6 +340,7 @@ export default function CollegeCommunity() {
   // Post Feed States
   const [newPostText, setNewPostText] = useState('');
   const [submittingPost, setSubmittingPost] = useState(false);
+  const [postError, setPostError] = useState('');
 
   // Campus Doubts States
   const [campusDoubts, setCampusDoubts] = useState(initialCampusDoubts);
@@ -425,6 +426,7 @@ export default function CollegeCommunity() {
     if (!newPostText.trim()) return;
 
     setSubmittingPost(true);
+    setPostError('');
     const postData = {
       title: newPostText.slice(0, 50) + (newPostText.length > 50 ? '...' : ''),
       content: newPostText,
@@ -435,38 +437,29 @@ export default function CollegeCommunity() {
     try {
       const res = await api.post(`/colleges/community/${slugOrId}/posts`, postData);
       if (res.data) {
-        setPosts([{ ...res.data, hasUpvoted: true }, ...posts]);
+        setPosts((prev) => [{ ...res.data, hasUpvoted: true }, ...prev]);
+        setNewPostText('');
       }
     } catch (err) {
-      const localPost = {
-        _id: Date.now().toString(),
-        author: user?.name || 'You (Student)',
-        role: user?.role === 'admin' ? 'System Admin' : 'CSE Student',
-        title: postData.title,
-        content: newPostText,
-        upvotes: 1,
-        hasUpvoted: false,
-        commentsCount: 0,
-        createdAt: new Date().toISOString(),
-        tag: 'General'
-      };
-      setPosts([localPost, ...posts]);
+      setPostError(err.response?.data?.message || 'Unable to publish post right now. Please sign in and try again.');
+    } finally {
+      setSubmittingPost(false);
     }
-
-    setNewPostText('');
-    setSubmittingPost(false);
   };
 
   // ── DELETE POST (Author or Admin Moderation) ──
   const handleDeletePost = async (postId) => {
     if (!window.confirm('Are you sure you want to delete this post?')) return;
 
+    const previousPosts = posts;
+    setPostError('');
     setPosts(prevPosts => prevPosts.filter(p => (p._id !== postId && p.id !== postId)));
 
     try {
       await api.delete(`/colleges/community/posts/${postId}`);
     } catch (err) {
-      console.warn('Backend delete notification handled');
+      setPosts(previousPosts);
+      setPostError(err.response?.data?.message || 'Could not delete this post.');
     }
   };
 
@@ -517,6 +510,9 @@ export default function CollegeCommunity() {
         }
         return p;
       }));
+      if (e.response?.data?.message) {
+        setPostError(e.response.data.message);
+      }
     }
   };
 
@@ -782,12 +778,20 @@ export default function CollegeCommunity() {
                   </span>
                   <textarea
                     value={newPostText}
-                    onChange={(e) => setNewPostText(e.target.value)}
+                    onChange={(e) => {
+                      setNewPostText(e.target.value);
+                      if (postError) setPostError('');
+                    }}
                     placeholder={`Post an announcement, query, or update for ${activeCollege.name} students...`}
                     rows={3}
                     className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none"
                   />
                 </div>
+                {postError && (
+                  <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+                    {postError}
+                  </div>
+                )}
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
                   <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">📌 Campus Post</span>
                   <button type="submit" disabled={submittingPost} className="btn-primary py-2 text-xs px-4">
@@ -830,14 +834,14 @@ export default function CollegeCommunity() {
                             {post.tag || 'General'}
                           </span>
 
-                          {/* ADMIN DELETE BUTTON */}
-                          {isAdmin && (
+                          {/* AUTHOR OR ADMIN DELETE BUTTON */}
+                          {(isAdmin || (user?._id && post.authorId && (post.authorId === user._id || post.authorId?._id === user._id))) && (
                             <button
                               onClick={() => handleDeletePost(postId)}
                               className="flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
-                              title="Delete this post (Admin Moderation)"
+                              title={isAdmin ? 'Delete this post (Admin Moderation)' : 'Delete your post'}
                             >
-                              <Trash2 size={13} className="text-rose-600" /> Delete (Admin)
+                              <Trash2 size={13} className="text-rose-600" /> {isAdmin ? 'Delete (Admin)' : 'Delete'}
                             </button>
                           )}
                         </div>
@@ -858,7 +862,12 @@ export default function CollegeCommunity() {
                           <Flame size={15} className={isUpvoted ? 'fill-orange-500 text-orange-500' : 'text-slate-400'} /> 
                           {post.upvotes || 0} {isUpvoted ? 'Upvoted' : 'Upvote'}
                         </button>
-                        <button className="flex items-center gap-1.5 hover:text-indigo-600">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('doubts')}
+                          className="flex items-center gap-1.5 hover:text-indigo-600 cursor-pointer"
+                          title="Discuss in Campus Doubts"
+                        >
                           <MessageSquare size={15} /> {post.commentsCount || 0} Comments
                         </button>
                       </div>

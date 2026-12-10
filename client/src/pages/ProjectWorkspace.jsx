@@ -195,7 +195,7 @@ export default function ProjectWorkspace() {
             </div>
           ))}
           <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold flex items-center gap-1.5">
-            <Users size={14} /> {project.members.length} Members
+            <Users size={14} /> {(project.members || []).length} Members
           </div>
         </div>
       </header>

@@ -9,6 +9,7 @@ const {
   fetchCodeChefStats,
   calculateUnifiedCodingScore,
 } = require('../services/codingTrackerService');
+const { asSafeString } = require('../utils/urlValidator');
 
 const DEFAULT_QUESTIONS = [
   {
@@ -52,8 +53,8 @@ const DEFAULT_QUESTIONS = [
     starterCode: {
       python: 'def subarraySum(nums, k):\n    count = 0\n    curr_sum = 0\n    prefix = {0: 1}\n    for num in nums:\n        curr_sum += num\n        if curr_sum - k in prefix:\n            count += prefix[curr_sum - k]\n        prefix[curr_sum] = prefix.get(curr_sum, 0) + 1\n    return count',
       javascript: 'function subarraySum(nums, k) {\n  let count = 0, sum = 0;\n  const map = new Map([[0, 1]]);\n  for (const n of nums) {\n    sum += n;\n    if (map.has(sum - k)) count += map.get(sum - k);\n    map.set(sum, (map.get(sum) || 0) + 1);\n  }\n  return count;\n}',
-      cpp: 'int subarraySum(vector<int>& nums, int k) {\n    unordered_map<int, int> prefix{{0, 1}};\n    int sum = 0, count = 0;\n    for (int n : nums) {\n        sum += n;\n        if (prefix.count(sum - k)) count += prefix[sum - k];\n        prefix[sum]++;\n    }\n    return count;\n}',
-      java: 'public int subarraySum(int[] nums, int k) {\n    int count = 0, sum = 0;\n    Map<Integer, Integer> map = new HashMap<>();\n    map.put(0, 1);\n    for (int n : nums) {\n        sum += n;\n        if (map.containsKey(sum - k)) count += map.get(sum - k);\n        map.put(sum, map.getOrDefault(sum, 0) + 1);\n    }\n    return count;\n}'
+      cpp: 'class Solution {\npublic:\n    int subarraySum(vector<int>& nums, int k) {\n        unordered_map<int, int> prefix{{0, 1}};\n        int sum = 0, count = 0;\n        for (int n : nums) {\n            sum += n;\n            if (prefix.count(sum - k)) count += prefix[sum - k];\n            prefix[sum]++;\n        }\n        return count;\n    }\n};',
+      java: 'class Solution {\n    public int subarraySum(int[] nums, int k) {\n        int count = 0, sum = 0;\n        Map<Integer, Integer> map = new HashMap<>();\n        map.put(0, 1);\n        for (int n : nums) {\n            sum += n;\n            if (map.containsKey(sum - k)) count += map.get(sum - k);\n            map.put(sum, map.getOrDefault(sum, 0) + 1);\n        }\n        return count;\n    }\n}'
     },
     testCases: [
       { input: '[1, 1, 1], 2', expectedOutput: '2', isHidden: false },
@@ -77,8 +78,8 @@ const DEFAULT_QUESTIONS = [
     starterCode: {
       python: 'def isValid(s):\n    stack = []\n    mapping = {")": "(", "}": "{", "]": "["}\n    for char in s:\n        if char in mapping:\n            top = stack.pop() if stack else "#"\n            if mapping[char] != top:\n                return False\n        else:\n            stack.append(char)\n    return not stack',
       javascript: 'function isValid(s) {\n  const stack = [];\n  const pairs = { ")": "(", "}": "{", "]": "[" };\n  for (const c of s) {\n    if (pairs[c]) {\n      if (stack.pop() !== pairs[c]) return false;\n    } else {\n      stack.push(c);\n    }\n  }\n  return stack.length === 0;\n}',
-      cpp: 'bool isValid(string s) {\n    stack<char> st;\n    unordered_map<char, char> pairs{{\')\', \'(\'}, {\'}\', \'{\'}, {\']\', \'[\'}};\n    for (char c : s) {\n        if (pairs.count(c)) {\n            if (st.empty() || st.top() != pairs[c]) return false;\n            st.pop();\n        } else {\n            st.push(c);\n        }\n    }\n    return st.empty();\n}',
-      java: 'public boolean isValid(String s) {\n    Stack<Character> stack = new Stack<>();\n    for (char c : s.toCharArray()) {\n        if (c == \'(\') stack.push(\')\');\n        else if (c == \'{\') stack.push(\'}\');\n        else if (c == \'[\') stack.push(\']\');\n        else if (stack.isEmpty() || stack.pop() != c) return false;\n    }\n    return stack.isEmpty();\n}'
+      cpp: 'class Solution {\npublic:\n    bool isValid(string s) {\n        stack<char> st;\n        unordered_map<char, char> pairs{{\')\', \'(\'}, {\'}\', \'{\'}, {\']\', \'[\'}};\n        for (char c : s) {\n            if (pairs.count(c)) {\n                if (st.empty() || st.top() != pairs[c]) return false;\n                st.pop();\n            } else {\n                st.push(c);\n            }\n        }\n        return st.empty();\n    }\n};',
+      java: 'class Solution {\n    public boolean isValid(String s) {\n        Stack<Character> stack = new Stack<>();\n        for (char c : s.toCharArray()) {\n            if (c == \'(\') stack.push(\')\');\n            else if (c == \'{\') stack.push(\'}\');\n            else if (c == \'[\') stack.push(\']\');\n            else if (stack.isEmpty() || stack.pop() != c) return false;\n        }\n        return stack.isEmpty();\n    }\n}'
     },
     testCases: [
       { input: '"()[]{}"', expectedOutput: 'true', isHidden: false },
@@ -102,8 +103,8 @@ const DEFAULT_QUESTIONS = [
     starterCode: {
       python: 'def maxSubArray(nums):\n    max_so_far = nums[0]\n    curr_max = nums[0]\n    for i in range(1, len(nums)):\n        curr_max = max(nums[i], curr_max + nums[i])\n        max_so_far = max(max_so_far, curr_max)\n    return max_so_far',
       javascript: 'function maxSubArray(nums) {\n  let maxSoFar = nums[0];\n  let currMax = nums[0];\n  for (let i = 1; i < nums.length; i++) {\n    currMax = Math.max(nums[i], currMax + nums[i]);\n    maxSoFar = Math.max(maxSoFar, currMax);\n  }\n  return maxSoFar;\n}',
-      cpp: 'int maxSubArray(vector<int>& nums) {\n    int maxSoFar = nums[0], currMax = nums[0];\n    for (size_t i = 1; i < nums.size(); i++) {\n        currMax = max(nums[i], currMax + nums[i]);\n        maxSoFar = max(maxSoFar, currMax);\n    }\n    return maxSoFar;\n}',
-      java: 'public int maxSubArray(int[] nums) {\n    int maxSoFar = nums[0], currMax = nums[0];\n    for (int i = 1; i < nums.length; i++) {\n        currMax = Math.max(nums[i], currMax + nums[i]);\n        maxSoFar = Math.max(maxSoFar, currMax);\n    }\n    return maxSoFar;\n}'
+      cpp: 'class Solution {\npublic:\n    int maxSubArray(vector<int>& nums) {\n        int maxSoFar = nums[0], currMax = nums[0];\n        for (size_t i = 1; i < nums.size(); i++) {\n            currMax = max(nums[i], currMax + nums[i]);\n            maxSoFar = max(maxSoFar, currMax);\n        }\n        return maxSoFar;\n    }\n};',
+      java: 'class Solution {\n    public int maxSubArray(int[] nums) {\n        int maxSoFar = nums[0], currMax = nums[0];\n        for (int i = 1; i < nums.length; i++) {\n            currMax = Math.max(nums[i], currMax + nums[i]);\n            maxSoFar = Math.max(maxSoFar, currMax);\n        }\n        return maxSoFar;\n    }\n}'
     },
     testCases: [
       { input: '[-2, 1, -3, 4, -1, 2, 1, -5, 4]', expectedOutput: '6', isHidden: false },
@@ -289,9 +290,13 @@ exports.submitSolution = async (req, res, next) => {
       return res.status(400).json({ message: `Code exceeds maximum length of ${MAX_CODE_LENGTH} characters` });
     }
 
-    const contest = await resolveContestByParam(id);
+    const initialContest = await resolveContestByParam(id);
 
-    const question = contest.questions.find((q) => q.id === questionId);
+    if (initialContest.status !== 'Live' || (initialContest.endTime && new Date(initialContest.endTime).getTime() < Date.now())) {
+      return res.status(400).json({ message: 'This contest is not currently live for submissions.' });
+    }
+
+    const question = initialContest.questions.find((q) => q.id === questionId);
     if (!question) {
       return res.status(404).json({ message: 'Problem not found in this contest' });
     }
@@ -302,7 +307,7 @@ exports.submitSolution = async (req, res, next) => {
     const collegeName = req.user.collegeName || 'GLA University';
 
     // Match leaderboard entry strictly by authenticated userId
-    let studentEntry = contest.leaderboard.find(
+    let studentEntry = initialContest.leaderboard.find(
       (entry) => entry.userId && entry.userId.toString() === userId.toString()
     );
 
@@ -316,8 +321,8 @@ exports.submitSolution = async (req, res, next) => {
         pointsAwarded: 0,
         score: studentEntry.score,
         solvedCount: studentEntry.solvedCount,
-        leaderboard: contest.leaderboard,
-        collegeLeaderboard: contest.collegeLeaderboard,
+        leaderboard: initialContest.leaderboard,
+        collegeLeaderboard: initialContest.collegeLeaderboard,
       });
     }
 
@@ -330,6 +335,27 @@ exports.submitSolution = async (req, res, next) => {
       question,
       testCases: question.testCases,
     });
+
+    // Reload fresh contest state AFTER awaiting external Judge0 execution to minimize lost updates & double-scoring
+    const contest = await Contest.findById(initialContest._id);
+    if (!contest) {
+      return res.status(404).json({ message: 'Contest not found' });
+    }
+    studentEntry = contest.leaderboard.find(
+      (entry) => entry.userId && entry.userId.toString() === userId.toString()
+    );
+    if (studentEntry && studentEntry.solvedQuestions.includes(questionId)) {
+      return res.json({
+        success: true,
+        status: 'Already Solved',
+        message: `You have already solved ${question.title}!`,
+        pointsAwarded: 0,
+        score: studentEntry.score,
+        solvedCount: studentEntry.solvedCount,
+        leaderboard: contest.leaderboard,
+        collegeLeaderboard: contest.collegeLeaderboard,
+      });
+    }
 
     const redactHiddenCases = (results) =>
       results.map((r) => ({
@@ -721,7 +747,9 @@ const SEED_CAMPUS_CODERS = [
 ];
 
 function buildLeaderboardPayload(dbUsers, query = {}) {
-  const { college, platform = 'overall', search = '' } = query;
+  const college = asSafeString(query.college, '');
+  const platform = asSafeString(query.platform, 'overall');
+  const search = asSafeString(query.search, '');
 
   // Map DB users into standardized coder entries
   const realCoders = dbUsers.map((u) => ({
@@ -844,10 +872,10 @@ exports.getCodingLeaderboard = async (req, res, next) => {
     let myProfile = null;
     if (req.user) {
       const currentUser = await User.findById(req.user._id).select(
-        'name collegeName course year codingProfiles'
+        'name collegeName course year isDemo codingProfiles'
       );
       if (currentUser) {
-        if (!currentUser.codingProfiles?.verificationCode) {
+        if (!currentUser.codingProfiles?.verificationCode && !currentUser.isDemo) {
           const code = `NOTESX-${String(currentUser._id).slice(-4).toUpperCase()}`;
           currentUser.set('codingProfiles.verificationCode', code);
           await currentUser.save();
@@ -887,18 +915,30 @@ exports.syncCodingProfile = async (req, res, next) => {
       });
     }
 
-    const userDoc = await User.findById(req.user._id);
-    if (!userDoc) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    // 5-minute per-user cooldown to prevent scraping abuse against upstream coding platforms
+    // Atomically reserve the 5-minute per-user cooldown BEFORE external fetches so concurrent clicks cannot bypass it
     const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
-    const prevSyncedAt = userDoc.codingProfiles?.lastSyncedAt
-      ? new Date(userDoc.codingProfiles.lastSyncedAt).getTime()
-      : 0;
-    if (prevSyncedAt && Date.now() - prevSyncedAt < SYNC_COOLDOWN_MS) {
-      const waitSec = Math.ceil((SYNC_COOLDOWN_MS - (Date.now() - prevSyncedAt)) / 1000);
+    const cutoff = new Date(Date.now() - SYNC_COOLDOWN_MS);
+    const userDoc = await User.findOneAndUpdate(
+      {
+        _id: req.user._id,
+        $or: [
+          { 'codingProfiles.lastSyncedAt': { $exists: false } },
+          { 'codingProfiles.lastSyncedAt': null },
+          { 'codingProfiles.lastSyncedAt': { $lte: cutoff } },
+        ],
+      },
+      { $set: { 'codingProfiles.lastSyncedAt': new Date() } },
+      { returnDocument: 'before' }
+    );
+    if (!userDoc) {
+      const existingUser = await User.findById(req.user._id).select('codingProfiles.lastSyncedAt').lean();
+      if (!existingUser) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+      const prevTs = existingUser.codingProfiles?.lastSyncedAt
+        ? new Date(existingUser.codingProfiles.lastSyncedAt).getTime()
+        : Date.now();
+      const waitSec = Math.max(1, Math.ceil((SYNC_COOLDOWN_MS - (Date.now() - prevTs)) / 1000));
       return res.status(429).json({
         message: `Please wait ${waitSec}s before syncing your coding profiles again.`,
       });

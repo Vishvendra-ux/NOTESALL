@@ -201,6 +201,17 @@ export default function StudentOnboarding() {
     const finalCourse = course === 'Other / Custom Course' ? customCourse.trim() : course.trim();
     const finalSemester = isSemesterSystem ? semester : customTerm.trim();
 
+    const normalizeSocialUrl = (raw, basePrefix) => {
+      const val = String(raw || '').trim();
+      if (!val) return '';
+      if (/^https?:\/\//i.test(val)) return val;
+      const cleanHandle = val.replace(/^@/, '').replace(/^\/+/, '');
+      if (/^(www\.)?(github\.com|linkedin\.com)\//i.test(cleanHandle)) {
+        return `https://${cleanHandle}`;
+      }
+      return `${basePrefix}${cleanHandle}`;
+    };
+
     const onboardingPayload = {
       name: name.trim(),
       collegeName: finalCollege,
@@ -212,8 +223,8 @@ export default function StudentOnboarding() {
         codeforces: codeforces.trim(),
         codechef: codechef.trim(),
       },
-      github: github.trim(),
-      linkedin: linkedin.trim(),
+      github: normalizeSocialUrl(github, 'https://github.com/'),
+      linkedin: normalizeSocialUrl(linkedin, 'https://linkedin.com/in/'),
       careerGoal,
       skills: selectedSkills,
       bio: bio.trim() || `${year} student at ${finalCollege} studying ${finalCourse}.`,
