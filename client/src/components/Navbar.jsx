@@ -190,7 +190,6 @@ export default function Navbar() {
     { name: 'Colleges', path: '/colleges' },
     { name: 'Notes', path: '/notes' },
     { name: 'Roadmaps', path: '/roadmaps' },
-    { name: 'Jobs', path: '/jobs' },
     { name: 'GATE', path: '/gate' },
   ];
 

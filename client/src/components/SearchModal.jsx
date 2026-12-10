@@ -15,7 +15,7 @@ const SEARCH_DIRECTORY = [
   { icon: Trophy, label: 'College Coding Battle', meta: 'Live contest · Compete for campus rank & XP', to: '/contests', category: 'Contests' },
   { icon: GraduationCap, label: 'GATE Preparation & PYQs', meta: 'Topic-wise mock tests, previous year papers & stats', to: '/gate', category: 'GATE' },
   { icon: Map, label: 'Engineering Career Roadmaps', meta: 'Step-by-step guides for Full Stack, DevOps, AI & System Design', to: '/roadmaps', category: 'Roadmaps' },
-  { icon: Briefcase, label: 'Campus Jobs & Internships', meta: 'Verified student opportunities, hiring drives & referral board', to: '/jobs', category: 'Careers' },
+  { icon: Briefcase, label: 'Jobs & Internships Portal (Coming Soon)', meta: 'Launches once NOTESX grows a bigger student audience', to: '/jobs', category: 'Careers' },
   { icon: Gamepad2, label: 'Focus & Study Break Games', meta: 'Multiplayer quiz arena & speed brain breaks', to: '/games', category: 'Games' },
 ];
 

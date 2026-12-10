@@ -8,7 +8,6 @@ const Contest = require('../models/Contest');
 const GateQuestion = require('../models/GateQuestion');
 const { importQuestions } = require('./gateQuestionImportService');
 const { seedRoadmapsIfEmpty } = require('../scripts/seedRoadmaps');
-const { seedJobsIfEmpty } = require('../scripts/seedJobs');
 const { seedCommunityIfEmpty } = require('../scripts/seedCommunityData');
 const { seedNotesHierarchyIfEmpty } = require('../scripts/seedNotesHierarchy');
 const { seedGateDoubtsIfEmpty } = require('../scripts/seedGateDoubts');
@@ -72,7 +71,6 @@ async function syncBotFlagsOnSeededRecords() {
 async function bootstrapEmptyCatalogs() {
   const steps = [
     ['roadmaps', seedRoadmapsIfEmpty],
-    ['jobs', seedJobsIfEmpty],
     ['colleges', seedCommunityIfEmpty],
     ['notesHierarchy', seedNotesHierarchyIfEmpty],
     ['gateQuestions', seedGateQuestionsIfEmpty],

@@ -68,7 +68,7 @@ const SITE_PAGES = [
   { path: '/gate/questions', name: 'GATE PYQ Discussion', description: 'Previous-year GATE questions with student explanations.' },
   { path: '/doubts', name: 'Doubt Forum', description: 'Ask academic doubts and get answers from other students.' },
   { path: '/doubts/ask', name: 'Ask a Doubt', description: 'Post a new question to the doubt forum.' },
-  { path: '/jobs', name: 'Job & Internship Portal', description: 'Browse jobs and internships, filterable by role, work mode and batch.' },
+  { path: '/jobs', name: 'Job Portal (Coming Soon)', description: 'Paused for now — will launch with real recruiter openings once NOTESX has a bigger student audience.' },
   { path: '/roadmaps', name: 'Career Roadmaps', description: 'Interactive skill and career roadmaps like AI/ML, web dev and more.' },
   { path: '/colleges', name: 'College Communities', description: 'Community pages and member directories per college.' },
   { path: '/contests', name: 'Coding Contests', description: 'Coding contests and competitive programming challenges.' },
@@ -247,11 +247,13 @@ To share your study materials with fellow students:
   }
 
   if (lowerPrompt.includes('job') || lowerPrompt.includes('internship') || lowerPrompt.includes('fresher')) {
-    return `### Finding Internships & Jobs on NOTESX
-You can browse verified job and internship openings on the **[College Job Portal](/jobs)**:
-- Filter by role type (**Full-time, Summer Internship, Graduate Trainee**).
-- Filter by work mode (**Remote, Hybrid, Onsite**) and graduating batch (**2024, 2025, 2026**).
-- Use **"Easy Apply"** to apply directly with your profile resume, or click through to the official company careers portal.`;
+    return `### Jobs & Internships Portal — Launching Once Our Community Grows
+The **[Jobs & Internships Portal](/jobs)** is currently paused while we focus on perfecting our core student study tools first. Once NOTESX builds a big, active student audience, we will launch it with real, verified recruiter openings!
+
+In the meantime, you can get placement-ready using:
+- **[Career Roadmaps](/roadmaps)** — 24 interactive engineering skill blueprints.
+- **[BuildTogether](/build-together)** — Ship real portfolio projects with fellow students.
+- **[Coding Battles](/contests)** — Sharpen your DSA skills and climb campus rankings.`;
   }
 
   if (lowerPrompt.includes('gate') || lowerPrompt.includes('gate test') || lowerPrompt.includes('test series')) {

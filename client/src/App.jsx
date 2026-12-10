@@ -41,6 +41,8 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/jobs" element={<Jobs />} />
+            <Route path="/jobs/:id" element={<Jobs />} />
             <Route path="/sprint" element={<Sprint />} />
             <Route path="/build-together" element={<BuildTogether />} />
             <Route path="/buildtogether" element={<BuildTogether />} />
@@ -51,8 +53,6 @@ function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/roadmaps" element={<Roadmaps />} />
               <Route path="/roadmaps/:id" element={<Roadmaps />} />
-              <Route path="/jobs" element={<Jobs />} />
-              <Route path="/jobs/:id" element={<Jobs />} />
               <Route path="/colleges" element={<Colleges />} />
               <Route path="/colleges/:id" element={<CollegeCommunity />} />
               <Route path="/notes" element={<Notes />} />

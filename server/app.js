@@ -95,7 +95,12 @@ app.use('/api/ai', require('./routes/ai'));
 app.use('/api/ai-assistant', require('./routes/aiAssistant'));
 app.use('/api/comments', require('./routes/comments'));
 app.use('/api/roadmaps', require('./routes/roadmaps'));
-app.use('/api/jobs', require('./routes/jobs'));
+app.use('/api/jobs', (req, res) => {
+  res.status(503).json({
+    paused: true,
+    message: 'The Jobs & Internships Portal is paused for now and will launch once we have a bigger active student audience.',
+  });
+});
 app.use('/api/build-together', require('./routes/buildTogether'));
 app.use('/api/games', require('./routes/games'));
 

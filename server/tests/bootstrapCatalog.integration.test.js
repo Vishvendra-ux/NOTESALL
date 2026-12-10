@@ -8,7 +8,6 @@ const { after, before, test } = require('node:test');
 const mongoose = require('mongoose');
 
 const Roadmap = require('../models/Roadmap');
-const Job = require('../models/Job');
 const College = require('../models/College');
 const CourseCategory = require('../models/CourseCategory');
 const Note = require('../models/Note');
@@ -73,16 +72,14 @@ test('bootstrapEmptyCatalogs populates all 24 roadmaps and empty catalogs safely
   const firstRun = await bootstrapEmptyCatalogs();
 
   assert.equal(firstRun.roadmaps.error, undefined);
-  assert.equal(firstRun.jobs.error, undefined);
   assert.equal(firstRun.colleges.error, undefined);
   assert.equal(firstRun.notesHierarchy.error, undefined);
   assert.equal(firstRun.gateQuestions.error, undefined);
   assert.equal(firstRun.doubts.error, undefined);
   assert.equal(firstRun.buildTogether.error, undefined);
 
-  const [roadmaps, jobs, colleges, categories, notes, gateQuestions, doubts, projects] = await Promise.all([
+  const [roadmaps, colleges, categories, notes, gateQuestions, doubts, projects] = await Promise.all([
     Roadmap.countDocuments(),
-    Job.countDocuments(),
     College.countDocuments(),
     CourseCategory.countDocuments(),
     Note.countDocuments(),
@@ -92,13 +89,18 @@ test('bootstrapEmptyCatalogs populates all 24 roadmaps and empty catalogs safely
   ]);
 
   assert.equal(roadmaps, 24, `Expected 24 seeded roadmaps, got ${roadmaps}`);
-  assert.ok(jobs > 0, 'Expected jobs to be seeded');
   assert.ok(colleges > 0, 'Expected colleges to be seeded');
   assert.ok(categories > 0, 'Expected course categories to be seeded');
   assert.ok(notes > 0, 'Expected starter notes to be seeded');
   assert.ok(gateQuestions > 0, 'Expected GATE questions to be seeded');
   assert.ok(doubts > 0, 'Expected doubts to be seeded');
   assert.ok(projects > 0, 'Expected BuildTogether projects to be seeded');
+
+  // Verify paused /api/jobs returns 503 with community-milestone notice
+  const jobsRes = await fetch(`${baseUrl}/api/jobs`);
+  assert.equal(jobsRes.status, 503);
+  const jobsBody = await jobsRes.json();
+  assert.equal(jobsBody.paused, true);
 
   // Verify GET /api/roadmaps returns all 24 roadmaps cleanly for a demo/logged-in student
   const demoRes = await fetch(`${baseUrl}/api/auth/demo`, { method: 'POST' });
@@ -115,7 +117,6 @@ test('bootstrapEmptyCatalogs populates all 24 roadmaps and empty catalogs safely
   // Second run must be a safe no-op (strictly non-destructive & idempotent)
   const secondRun = await bootstrapEmptyCatalogs();
   assert.equal(secondRun.roadmaps.seeded, false);
-  assert.equal(secondRun.jobs.seeded, false);
   assert.equal(secondRun.colleges.seeded, false);
   assert.equal(secondRun.notesHierarchy.seeded, false);
   assert.equal(secondRun.gateQuestions.seeded, false);

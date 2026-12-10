@@ -9,7 +9,7 @@ const actions = [
   [Lightbulb, 'BCNF vs 3NF Normalization', 'Key differences and dependency preservation'],
   [Route, 'AI / ML Career Roadmap', 'Milestones, math foundations, and project specs'],
   [BarChart3, 'Find GATE mock tests', 'Where can I practice timed test series?'],
-  [Compass, 'Find internship openings', 'Jobs and internships for my batch']
+  [Compass, 'Explore BuildTogether projects', 'Find student teammates for hackathons and capstones']
 ];
 
 const recentTopics = [
