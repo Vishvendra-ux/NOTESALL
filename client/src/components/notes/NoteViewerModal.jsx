@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { AuthContext } from '../../context/AuthContext';
 import { notesService, aiService } from '../../services/api';
+import { resolveAssetUrl, copyToClipboard } from '../../utils/url';
 import RatingStars from './RatingStars';
 import MarkdownRenderer from '../doubts/MarkdownRenderer';
 import { BotBadge } from '../BotBadge';
@@ -116,15 +117,19 @@ export default function NoteViewerModal({
   const embedUrl = getEmbedUrl(targetLink);
 
   const handleDownload = async () => {
+    if (!note) return;
+    const idToUse = note._id || note.id;
     try {
-      const { data } = await notesService.download(note._id || note.id);
-      const url = data?.downloadUrl || targetLink;
-      if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer');
-        setNote(prev => ({ ...prev, downloadCount: (prev.downloadCount || 0) + 1 }));
+      const { data } = idToUse ? await notesService.download(idToUse) : { data: null };
+      const rawUrl = data?.downloadUrl || targetLink;
+      const safeUrl = resolveAssetUrl(rawUrl);
+      if (safeUrl) {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+        setNote(prev => (prev ? { ...prev, downloadCount: (prev.downloadCount || 0) + 1 } : prev));
       }
-    } catch (err) {
-      if (targetLink) window.open(targetLink, '_blank', 'noopener,noreferrer');
+    } catch {
+      const safeFallback = resolveAssetUrl(targetLink);
+      if (safeFallback) window.open(safeFallback, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -147,14 +152,6 @@ export default function NoteViewerModal({
         mode,
         message: customMessage.trim(),
         noteId: note?._id || note?.id,
-        noteContext: {
-          title: note?.title,
-          subject: note?.subjectId?.name || note?.subject || 'Operating Systems',
-          unit: note?.unit || 'Unit 1',
-          topic: note?.topic || note?.title,
-          description: note?.description,
-          tags: note?.tags || []
-        }
       });
 
       setAiResult(data.message || '');
@@ -169,11 +166,13 @@ export default function NoteViewerModal({
     }
   };
 
-  const handleCopyAiResult = () => {
+  const handleCopyAiResult = async () => {
     if (!aiResult) return;
-    navigator.clipboard.writeText(aiResult);
-    setAiCopied(true);
-    setTimeout(() => setAiCopied(false), 2000);
+    const ok = await copyToClipboard(aiResult);
+    if (ok) {
+      setAiCopied(true);
+      setTimeout(() => setAiCopied(false), 2000);
+    }
   };
 
   const handleSubmitReview = async (e) => {
@@ -350,6 +349,8 @@ export default function NoteViewerModal({
                 src={embedUrl}
                 title={note?.title || 'Note Preview'}
                 className="h-[480px] w-full border-0 bg-white"
+                sandbox="allow-scripts allow-same-origin allow-popups"
+                referrerPolicy="no-referrer"
                 allow="autoplay"
               />
             </div>

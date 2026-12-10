@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
+import { toSafeHttpUrl, copyToClipboard } from '../utils/url';
 import { BotBadge, RealDataBanner } from '../components/BotBadge';
 
 const fallbackColleges = {
@@ -651,7 +652,7 @@ export default function CollegeCommunity() {
 
           <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
             <button 
-              onClick={() => navigator.clipboard?.writeText(window.location.href)}
+              onClick={() => copyToClipboard(window.location.href)}
               className="flex items-center gap-1.5 rounded-full border border-white/30 bg-black/40 hover:bg-black/60 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition shadow-md"
             >
               <Share2 size={13} /> Share Community
@@ -675,8 +676,8 @@ export default function CollegeCommunity() {
                 </h1>
                 <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mt-0.5">
                   <MapPin size={13} className="text-indigo-600" /> {activeCollege.location}
-                  {activeCollege.website && (
-                    <a href={activeCollege.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-indigo-600 font-semibold hover:underline ml-2">
+                  {toSafeHttpUrl(activeCollege.website) && (
+                    <a href={toSafeHttpUrl(activeCollege.website)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-indigo-600 font-semibold hover:underline ml-2">
                       Official Website <ExternalLink size={11} />
                     </a>
                   )}
@@ -929,7 +930,9 @@ export default function CollegeCommunity() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {sampleNotes.map((note) => (
+              {sampleNotes
+                .filter((note) => selectedCourse === 'All' || !selectedCourse || note.course === selectedCourse)
+                .map((note) => (
                 <div key={note.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-indigo-200 transition">
                   <div className="flex items-start justify-between">
                     <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><FileText size={20} /></span>

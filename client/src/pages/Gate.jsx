@@ -268,6 +268,7 @@ export default function Gate() {
           {showPyqsForTopic ? (
             <Suspense fallback={<p className="p-6 text-sm font-semibold text-slate-500">Loading practice questions…</p>}>
               <GatePracticeViewer
+                key={`${selectedTopic.subject.id}-${selectedTopic.id}`}
                 subjectId={selectedTopic.subject.id}
                 topicId={selectedTopic.id}
                 topicTitle={selectedTopic.title}
@@ -304,6 +305,7 @@ export default function Gate() {
           <section role="dialog" aria-modal="true" aria-labelledby="gate-pyq-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-7 dark:border-slate-700 dark:bg-slate-900">
             <Suspense fallback={<p className="p-6 text-sm font-semibold text-slate-500">Loading practice questions…</p>}>
               <GatePracticeViewer
+                key={`${selectedSubjectForPyqs.id}-all`}
                 subjectId={selectedSubjectForPyqs.id}
                 topicId={null}
                 topicTitle={`All ${selectedSubjectForPyqs.name} Topics`}

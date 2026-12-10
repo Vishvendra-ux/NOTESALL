@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { api } from '../../services/api';
 import { CheckCircle2, XCircle, ArrowLeft, Lightbulb, FileQuestion, RotateCcw } from 'lucide-react';
+
+const sanitizeGateHtml = (html) =>
+  DOMPurify.sanitize(typeof html === 'string' ? html : '', {
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'base', 'meta'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus'],
+  });
 
 const readStoredAnswers = (key) => {
   try {
@@ -125,7 +132,7 @@ export default function GatePracticeViewer({ subjectId, topicId, topicTitle, res
               
               <div 
                 className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-5 leading-relaxed prose dark:prose-invert max-w-none gate-math-content"
-                dangerouslySetInnerHTML={{ __html: question.question }}
+                dangerouslySetInnerHTML={{ __html: sanitizeGateHtml(question.question) }}
               />
 
               <div className="space-y-2.5 mb-4">
@@ -181,7 +188,7 @@ export default function GatePracticeViewer({ subjectId, topicId, topicTitle, res
                       </p>
                       <div 
                         className="text-xs leading-relaxed text-indigo-800 dark:text-indigo-300 mt-2 prose dark:prose-invert max-w-none gate-math-content"
-                        dangerouslySetInnerHTML={{ __html: question.explanation }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeGateHtml(question.explanation) }}
                       />
                     </div>
                   )}

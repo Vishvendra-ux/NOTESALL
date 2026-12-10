@@ -36,22 +36,54 @@ module.exports = (io) => {
   io.on('connection', (socket) => {
     console.log(`User ${socket.user.name} connected to socket: ${socket.id}`);
 
+    // Simple sliding-window per-socket event rate limiter (20 events / 10 seconds)
+    const eventTimestamps = [];
+    const checkRateLimit = () => {
+      const now = Date.now();
+      while (eventTimestamps.length > 0 && now - eventTimestamps[0] > 10000) {
+        eventTimestamps.shift();
+      }
+      if (eventTimestamps.length >= 20) return false;
+      eventTimestamps.push(now);
+      return true;
+    };
+
     // Join a project room
     socket.on('join_project', async (projectId, acknowledge) => {
-      if (!(await canAccessProject(socket.user, projectId))) {
-        const result = { ok: false, message: 'Only team members can join this project chat' };
-        socket.emit('project_error', { message: result.message });
-        if (typeof acknowledge === 'function') acknowledge(result);
-        return;
+      try {
+        if (!checkRateLimit()) {
+          const result = { ok: false, message: 'Too many requests, please slow down.' };
+          if (typeof acknowledge === 'function') acknowledge(result);
+          return;
+        }
+        if (!(await canAccessProject(socket.user, projectId))) {
+          const result = { ok: false, message: 'Only team members can join this project chat' };
+          socket.emit('project_error', { message: result.message });
+          if (typeof acknowledge === 'function') acknowledge(result);
+          return;
+        }
+        socket.join(projectId);
+        if (typeof acknowledge === 'function') acknowledge({ ok: true });
+        console.log(`Socket ${socket.id} joined project room: ${projectId}`);
+      } catch (err) {
+        console.error('Error handling join_project:', err);
+        if (typeof acknowledge === 'function') acknowledge({ ok: false, message: 'Failed to join project room' });
       }
-      socket.join(projectId);
-      if (typeof acknowledge === 'function') acknowledge({ ok: true });
-      console.log(`Socket ${socket.id} joined project room: ${projectId}`);
     });
 
     // Handle new message
     socket.on('send_message', async (data, acknowledge) => {
       try {
+        if (!checkRateLimit()) {
+          if (typeof acknowledge === 'function') acknowledge({ ok: false, message: 'Rate limit exceeded. Slow down.' });
+          return;
+        }
+        if (socket.user?.isDemo) {
+          if (typeof acknowledge === 'function') {
+            acknowledge({ ok: false, message: 'Demo Mode is read-only. Sign in to send team messages.' });
+          }
+          return;
+        }
         const { projectId } = data || {};
         const text = typeof data?.text === 'string' ? data.text.trim().slice(0, 2000) : '';
         if (!text) {
@@ -64,7 +96,7 @@ module.exports = (io) => {
           if (typeof acknowledge === 'function') acknowledge(result);
           return;
         }
-        
+
         // Save to DB using authenticated user data, not client payload
         const message = await ProjectMessage.create({
           project: projectId,
@@ -79,6 +111,7 @@ module.exports = (io) => {
         if (typeof acknowledge === 'function') acknowledge({ ok: true, messageId: message._id });
       } catch (err) {
         console.error('Error handling send_message:', err);
+        if (typeof acknowledge === 'function') acknowledge({ ok: false, message: 'Failed to send message' });
       }
     });
 

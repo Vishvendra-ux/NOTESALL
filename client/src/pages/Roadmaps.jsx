@@ -9,6 +9,7 @@ import {
   Workflow, ListFilter, CheckCheck
 } from 'lucide-react';
 import { roadmapService } from '../services/api';
+import { toSafeHttpUrl } from '../utils/url';
 
 const ICON_MAP = {
   BrainCircuit,
@@ -994,25 +995,29 @@ function RoadmapDetail({ slug, onBack }) {
                     Free Curated Resources
                   </span>
                   <div className="space-y-2">
-                    {activeNode.resources.map((res, idx) => (
-                      <a
-                        key={idx}
-                        href={res.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group flex items-center justify-between p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 hover:border-indigo-300 dark:hover:border-indigo-800 transition"
-                      >
-                        <div className="min-w-0 pr-2">
-                          <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
-                            {res.title}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-semibold">
-                            {res.type} {res.isFree && '• 100% Free'}
-                          </span>
-                        </div>
-                        <ExternalLink size={14} className="text-slate-400 group-hover:text-indigo-600 shrink-0" />
-                      </a>
-                    ))}
+                    {activeNode.resources.map((res, idx) => {
+                      const safeUrl = toSafeHttpUrl(res.url);
+                      if (!safeUrl) return null;
+                      return (
+                        <a
+                          key={idx}
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center justify-between p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 hover:border-indigo-300 dark:hover:border-indigo-800 transition"
+                        >
+                          <div className="min-w-0 pr-2">
+                            <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
+                              {res.title}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-semibold">
+                              {res.type} {res.isFree && '• 100% Free'}
+                            </span>
+                          </div>
+                          <ExternalLink size={14} className="text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                        </a>
+                      );
+                    })}
                   </div>
                 </div>
               )}

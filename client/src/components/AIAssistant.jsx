@@ -76,7 +76,9 @@ export default function AIAssistant() {
       }
       let errorText = err.response?.data?.message;
       if (err.response?.status === 401) {
-        errorText = "🔒 Please **[Log In](/login)** to ask the 24/7 AI Study Tutor questions and track your daily quota.";
+        errorText = "🔒 Please [Log In](/login) to ask the 24/7 AI Study Tutor questions and track your daily quota.";
+      } else if (err.response?.status === 403 && err.response?.data?.code === 'DEMO_READ_ONLY') {
+        errorText = "👀 One-Time Demo Mode is read-only. [Sign in with Google](/login) to chat with the 24/7 AI Study Tutor!";
       } else if (err.response?.status === 429) {
         errorText = err.response?.data?.message || "⚠️ Daily free AI study limit reached (15/15 questions used today). Quota resets at midnight UTC. Upgrade to NOTESX Pro for unlimited questions!";
       } else if (!errorText) {
@@ -112,7 +114,8 @@ export default function AIAssistant() {
 
   // Helper to render bold text and linebreaks safely
   const renderFormattedText = (rawText) => {
-    const paragraphs = rawText.split('\n\n');
+    const safeText = String(rawText || '');
+    const paragraphs = safeText.split('\n\n');
     return paragraphs.map((para, pIdx) => {
       // Handle markdown headers ###
       if (para.startsWith('### ')) {
@@ -165,6 +168,7 @@ export default function AIAssistant() {
   const formatBold = (str) => {
     const escaped = escapeHtml(str);
     return escaped
+      .replace(/\[([^\]]+)\]\((\/[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
       .replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
       .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-indigo-700">$1</code>');
   };

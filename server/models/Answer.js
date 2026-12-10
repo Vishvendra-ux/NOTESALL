@@ -17,11 +17,16 @@ const answerSchema = new mongoose.Schema({
   aiModel: { type: String, default: '' },
 }, { timestamps: true });
 
+// Capture whether this save is creating a new document before Mongoose clears isNew
+answerSchema.pre('save', function() {
+  this.$locals.wasNew = this.isNew;
+});
+
 // After creating an answer, update the parent Doubt's answersCount and lastActivityAt.
 // Only fire on new documents — vote/accept updates also call save() and must not
 // increment the count again.
 answerSchema.post('save', async function(doc) {
-  if (!this.$isNew) return;
+  if (!this.$locals?.wasNew) return;
   const Doubt = mongoose.model('Doubt');
   await Doubt.findByIdAndUpdate(doc.doubtId, {
     $inc: { answersCount: 1 },

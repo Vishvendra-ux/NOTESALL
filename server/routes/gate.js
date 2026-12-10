@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize, blockDemoWrites } = require('../middleware/authMiddleware');
 const progressController = require('../controllers/gateProgressController');
 const questionController = require('../controllers/gateQuestionController');
 
@@ -12,8 +12,8 @@ router.post('/questions/import', protect, authorize('admin'), questionController
 
 router.use(protect);
 router.get('/progress', progressController.getProgress);
-router.post('/topics/:topicId/start', progressController.startTopic);
-router.post('/topics/:topicId/complete', progressController.completeTopic);
-router.post('/topics/:topicId/reopen', progressController.reopenTopic);
+router.post('/topics/:topicId/start', blockDemoWrites, progressController.startTopic);
+router.post('/topics/:topicId/complete', blockDemoWrites, progressController.completeTopic);
+router.post('/topics/:topicId/reopen', blockDemoWrites, progressController.reopenTopic);
 
 module.exports = router;

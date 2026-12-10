@@ -298,10 +298,14 @@ export default function DoubtDetail() {
   };
 
   // Share Question Link
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleShare = async () => {
+    try {
+      await navigator?.clipboard?.writeText?.(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
   };
 
   // Format insertion in Answer box
@@ -624,8 +628,8 @@ export default function DoubtDetail() {
                         type="text"
                         placeholder="Add a concise clarification or question comment..."
                         className="flex-1 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-xs font-medium outline-none focus:border-indigo-600"
-                        value={commentInputs['doubt'] || ''}
-                        onChange={(e) => setCommentInputs({ ...commentInputs, doubt: e.target.value })}
+                        value={commentInputs[doubt._id] || ''}
+                        onChange={(e) => setCommentInputs({ ...commentInputs, [doubt._id]: e.target.value })}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') handleSubmitComment('Doubt', doubt._id);
                         }}
@@ -633,7 +637,7 @@ export default function DoubtDetail() {
                       <button
                         type="button"
                         onClick={() => handleSubmitComment('Doubt', doubt._id)}
-                        disabled={submittingComment || !commentInputs['doubt']?.trim()}
+                        disabled={submittingComment || !commentInputs[doubt._id]?.trim()}
                         className="btn-primary h-9 px-3.5 text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
                         <Send size={13} />

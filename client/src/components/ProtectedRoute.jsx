@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { RefreshCw } from 'lucide-react';
 
-export default function ProtectedRoute() {
+export default function ProtectedRoute({ requiredRole } = {}) {
   const { user, loading } = useContext(AuthContext);
   const location = useLocation();
 
@@ -20,6 +20,10 @@ export default function ProtectedRoute() {
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (requiredRole && user.role !== requiredRole) {
+    return <Navigate to="/" replace />;
   }
 
   // Student onboarding enforcement: un-onboarded students must complete their profile

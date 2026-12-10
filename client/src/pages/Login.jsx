@@ -2,7 +2,7 @@ import { useState, useContext, useEffect } from 'react';
 import { GoogleLogin } from '@react-oauth/google';
 import { AuthContext } from '../context/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Sparkles, Lock, Mail, ArrowRight, AlertCircle, Eye, EyeOff, Loader2, GraduationCap, ShieldCheck, UserCheck, Compass } from 'lucide-react';
+import { Sparkles, Lock, Mail, ArrowRight, AlertCircle, Eye, EyeOff, Loader2, GraduationCap, UserCheck, Compass } from 'lucide-react';
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
@@ -81,12 +81,6 @@ export default function Login() {
       setIsSubmitting(false);
       setActiveDemo(null);
     }
-  };
-
-  const handleFillAdminCredentials = () => {
-    setEmail('pratapsinghvishvendra6@gmail.com');
-    setPassword('Vishu@123&#');
-    setError('');
   };
 
   const handleGoogleCredentialSuccess = async (credentialResponse) => {
@@ -293,32 +287,21 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Quick Demo & Admin Access Bar (development only) */}
+        {/* Quick Developer Demo Access (development only) */}
         {import.meta.env.DEV && (
           <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
             <p className="text-xs uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500 text-center mb-2.5">
               1-Click Developer Access
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleInstantStudentLogin}
-                disabled={isSubmitting}
-                className="h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 text-xs font-medium transition cursor-pointer disabled:opacity-50"
-              >
-                <GraduationCap size={14} className="text-indigo-600 dark:text-indigo-400" />
-                <span>{activeDemo === 'student' ? 'Signing in...' : 'Demo Student'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleFillAdminCredentials}
-                className="h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 hover:bg-indigo-100/60 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition cursor-pointer"
-                title="Fill Admin Credentials"
-              >
-                <ShieldCheck size={14} className="text-indigo-600 dark:text-indigo-400" />
-                <span>Fill Admin Info</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleInstantStudentLogin}
+              disabled={isSubmitting}
+              className="w-full h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 text-xs font-medium transition cursor-pointer disabled:opacity-50"
+            >
+              <GraduationCap size={14} className="text-indigo-600 dark:text-indigo-400" />
+              <span>{activeDemo === 'student' ? 'Signing in...' : 'Demo Student'}</span>
+            </button>
           </div>
         )}
 
@@ -331,8 +314,8 @@ export default function Login() {
         </p>
       </div>
 
-      {/* Modal for testing Custom Student Google Account */}
-      {showCustomGoogleModal && (
+      {/* Modal for testing Custom Student Google Account (development only) */}
+      {import.meta.env.DEV && showCustomGoogleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 animate-fade-in">
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-2">

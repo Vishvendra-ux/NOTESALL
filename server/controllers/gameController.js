@@ -331,12 +331,14 @@ const FAMOUS_GAMES = [
   },
 ];
 
-// Helper to broadcast socket events
+// Helper to broadcast socket events strictly to subscribed game lobby sockets
+const { sanitizeOptionalHttpUrl, asSafeString } = require('../utils/urlValidator');
+
 const emitSocket = (req, event, data) => {
   try {
     const io = req.app.get('io');
     if (io) {
-      io.emit(event, data);
+      io.to('game_lobby').emit(event, data);
     }
   } catch (err) {
     console.warn('Socket emit error in gameController:', err.message);
@@ -373,7 +375,9 @@ exports.getFamousGames = async (req, res) => {
 // GET /api/games/rooms
 exports.getRooms = async (req, res) => {
   try {
-    const { gameId, status, search } = req.query;
+    const gameId = asSafeString(req.query.gameId, '');
+    const status = asSafeString(req.query.status, '');
+    const search = asSafeString(req.query.search, '');
     const now = new Date();
 
     const query = {
@@ -457,24 +461,35 @@ exports.createRoom = async (req, res) => {
       notes,
     } = req.body;
 
-    if (!gameId || !roomId || !title) {
+    if (
+      typeof gameId !== 'string' || !gameId.trim() ||
+      typeof roomId !== 'string' || !roomId.trim() ||
+      typeof title !== 'string' || !title.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Game, Title, and Room ID are required to host a room.',
       });
     }
 
+    let safeDiscordLink = '';
+    try {
+      safeDiscordLink = sanitizeOptionalHttpUrl(discordOrLink, 'Discord / Invite link');
+    } catch (urlErr) {
+      return res.status(400).json({ success: false, message: urlErr.message });
+    }
+
     const gameMeta = FAMOUS_GAMES.find((g) => g.id === gameId);
     const parsedMax = parseInt(maxPlayers, 10) || gameMeta?.maxSquad || 4;
 
     const newRoom = new GameRoom({
-      gameId,
-      gameTitle: gameTitle || gameMeta?.name || 'Custom Game',
+      gameId: gameId.trim(),
+      gameTitle: (typeof gameTitle === 'string' && gameTitle.trim()) || gameMeta?.name || 'Custom Game',
       title: title.trim(),
       roomId: roomId.trim(),
-      roomPassword: roomPassword ? roomPassword.trim() : '',
-      gameMode: gameMode ? gameMode.trim() : 'Custom Match',
-      serverRegion: serverRegion ? serverRegion.trim() : 'India / Asia',
+      roomPassword: typeof roomPassword === 'string' ? roomPassword.trim() : '',
+      gameMode: typeof gameMode === 'string' && gameMode.trim() ? gameMode.trim() : 'Custom Match',
+      serverRegion: typeof serverRegion === 'string' && serverRegion.trim() ? serverRegion.trim() : 'India / Asia',
       maxPlayers: Math.min(Math.max(parsedMax, 2), 100),
       currentPlayers: 1,
       players: [
@@ -485,9 +500,9 @@ exports.createRoom = async (req, res) => {
           joinedAt: new Date(),
         },
       ],
-      voiceChannel: voiceChannel || 'In-game Mic',
-      discordOrLink: discordOrLink ? discordOrLink.trim() : '',
-      notes: notes ? notes.trim() : '',
+      voiceChannel: typeof voiceChannel === 'string' && voiceChannel.trim() ? voiceChannel.trim() : 'In-game Mic',
+      discordOrLink: safeDiscordLink,
+      notes: typeof notes === 'string' ? notes.trim() : '',
       hostId: req.user._id,
       hostName: req.user.name,
       hostCollege: req.user.collegeName || 'Student',
@@ -516,10 +531,12 @@ exports.joinRoom = async (req, res) => {
     // Atomic join: the capacity and not-already-joined checks are evaluated
     // under Mongo's document lock, so concurrent joins cannot overshoot
     // maxPlayers or add the same player twice.
+    const now = new Date();
     const joined = await GameRoom.updateOne(
       {
         _id: req.params.id,
         status: { $ne: 'CLOSED' },
+        expiresAt: { $gt: now },
         'players.userId': { $ne: req.user._id },
         $expr: { $lt: [{ $size: '$players' }, '$maxPlayers'] },
       },
@@ -539,7 +556,7 @@ exports.joinRoom = async (req, res) => {
     if (joined.modifiedCount === 0) {
       // Nothing was written — explain why so the client gets an accurate message
       const room = await GameRoom.findById(req.params.id);
-      if (!room) {
+      if (!room || (room.expiresAt && room.expiresAt <= now)) {
         return res.status(404).json({ success: false, message: 'Game room not found or has expired.' });
       }
       if (room.status === 'CLOSED') {
@@ -596,6 +613,11 @@ exports.leaveRoom = async (req, res) => {
       });
     }
 
+    const wasMember = room.players.some((p) => p.userId && p.userId.toString() === userIdStr);
+    if (!wasMember) {
+      return res.status(400).json({ success: false, message: 'You are not a member of this game squad.' });
+    }
+
     room.players = room.players.filter((p) => p.userId && p.userId.toString() !== userIdStr);
     room.currentPlayers = room.players.length;
     if (room.status === 'FULL' && room.currentPlayers < room.maxPlayers) {
@@ -617,7 +639,7 @@ exports.leaveRoom = async (req, res) => {
 };
 
 // PATCH /api/games/rooms/:id/status
-const VALID_ROOM_STATUSES = ['OPEN', 'FULL', 'CLOSED'];
+const VALID_ROOM_STATUSES = ['OPEN', 'FULL', 'IN_PROGRESS', 'CLOSED'];
 
 exports.updateRoomStatus = async (req, res) => {
   try {
@@ -639,10 +661,10 @@ exports.updateRoomStatus = async (req, res) => {
     }
 
     if (status) room.status = status;
-    if (roomId) room.roomId = roomId.trim();
-    if (roomPassword !== undefined) room.roomPassword = roomPassword.trim();
-    if (gameMode) room.gameMode = gameMode.trim();
-    if (notes !== undefined) room.notes = notes.trim();
+    if (typeof roomId === 'string' && roomId.trim()) room.roomId = roomId.trim();
+    if (typeof roomPassword === 'string') room.roomPassword = roomPassword.trim();
+    if (typeof gameMode === 'string' && gameMode.trim()) room.gameMode = gameMode.trim();
+    if (typeof notes === 'string') room.notes = notes.trim();
 
     await room.save();
     emitSocket(req, 'game_room_updated', room);

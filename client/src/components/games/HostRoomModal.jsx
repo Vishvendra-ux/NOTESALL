@@ -81,8 +81,12 @@ export default function HostRoomModal({
 
     try {
       setLoading(true);
-      await onSubmit(formData);
-      onClose();
+      const ok = await onSubmit(formData);
+      if (ok !== false) {
+        onClose();
+      } else {
+        setError('Could not host the room. Check your inputs or sign in with a full account.');
+      }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to host game room');
     } finally {

@@ -60,7 +60,7 @@ exports.createCollegePost = async (req, res, next) => {
       return res.status(401).json({ message: 'Authentication required to post in community' });
     }
 
-    if (!title || !content) {
+    if (typeof title !== 'string' || !title.trim() || typeof content !== 'string' || !content.trim()) {
       return res.status(400).json({ message: 'Title and content are required' });
     }
 
@@ -92,31 +92,40 @@ exports.createCollegePost = async (req, res, next) => {
   }
 };
 
-// Upvote a community post (authenticated & duplicate-safe)
+// Upvote a community post (authenticated & atomic against concurrent double-clicks)
 exports.upvotePost = async (req, res, next) => {
   try {
     if (!req.user) {
       return res.status(401).json({ message: 'Authentication required to upvote' });
     }
 
-    const post = await CommunityPost.findById(req.params.postId);
-    if (!post) {
+    const postId = req.params.postId;
+    const userId = req.user._id;
+    const exists = await CommunityPost.findById(postId).select('_id').lean();
+    if (!exists) {
       return res.status(404).json({ message: 'Post not found' });
     }
 
-    const alreadyUpvoted = post.upvotedBy && post.upvotedBy.some(id => id.equals(req.user._id));
-    if (alreadyUpvoted) {
-      post.upvotedBy = post.upvotedBy.filter(id => !id.equals(req.user._id));
-      post.upvotes = Math.max(0, (post.upvotes || 1) - 1);
+    const removed = await CommunityPost.updateOne(
+      { _id: postId, upvotedBy: userId },
+      { $pull: { upvotedBy: userId }, $inc: { upvotes: -1 } }
+    );
+
+    let hasUpvoted;
+    if (removed.modifiedCount > 0) {
+      hasUpvoted = false;
     } else {
-      if (!post.upvotedBy) post.upvotedBy = [];
-      post.upvotedBy.push(req.user._id);
-      post.upvotes = (post.upvotes || 0) + 1;
+      const added = await CommunityPost.updateOne(
+        { _id: postId, upvotedBy: { $ne: userId } },
+        { $addToSet: { upvotedBy: userId }, $inc: { upvotes: 1 } }
+      );
+      hasUpvoted = added.modifiedCount > 0;
     }
 
-    await post.save();
-    const result = post.toObject();
-    result.hasUpvoted = !alreadyUpvoted;
+    const fresh = await CommunityPost.findById(postId);
+    const result = fresh.toObject();
+    result.upvotes = Math.max(0, result.upvotes || 0);
+    result.hasUpvoted = hasUpvoted;
     res.json(result);
   } catch (error) {
     next(error);

@@ -47,13 +47,23 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// A 401 outside the auth flow means the stored token expired or was revoked:
-// clear it and send the user to login instead of failing silently forever.
+export const getSocketUrl = () => {
+  const apiEnv = import.meta.env.VITE_API_URL?.trim();
+  if (apiEnv) {
+    return apiEnv.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+  }
+  return window.location.origin;
+};
+
+// A 401 on an authenticated request outside the auth flow means the stored token
+// expired or was revoked: clear it and send the user to login. Unauthenticated
+// guest requests that receive 401 should NOT trigger a forced page reload.
 api.interceptors.response.use(
   (res) => res,
   (err) => {
     const url = String(err.config?.url || '');
-    if (err.response?.status === 401 && !url.startsWith('/auth/')) {
+    const hadAuthHeader = Boolean(err.config?.headers?.Authorization);
+    if (err.response?.status === 401 && hadAuthHeader && !url.startsWith('/auth/')) {
       clearAuthToken();
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';

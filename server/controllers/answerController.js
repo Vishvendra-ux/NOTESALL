@@ -2,6 +2,7 @@ const Answer = require('../models/Answer');
 const Doubt = require('../models/Doubt');
 const Comment = require('../models/Comment');
 const User = require('../models/User');
+const { isSafeHttpUrl } = require('../utils/urlValidator');
 
 // @desc    Create an answer for a doubt
 // @route   POST /api/doubts/:doubtId/answers or POST /api/answers
@@ -9,19 +10,24 @@ const User = require('../models/User');
 exports.create = async (req, res, next) => {
   try {
     const doubtId = req.params.doubtId || req.body.doubtId;
+    if (!doubtId) return res.status(400).json({ message: 'doubtId is required' });
     const doubt = await Doubt.findById(doubtId);
     if (!doubt) return res.status(404).json({ message: 'Doubt not found' });
 
     const { content, attachments } = req.body;
-    if (!content || !content.trim()) {
+    if (typeof content !== 'string' || !content.trim()) {
       return res.status(400).json({ message: 'Answer content cannot be empty' });
     }
+
+    const safeAttachments = Array.isArray(attachments)
+      ? attachments.filter((url) => isSafeHttpUrl(url)).slice(0, 10)
+      : [];
 
     const answer = await Answer.create({
       doubtId,
       answererId: req.user._id,
       content: content.trim(),
-      attachments: Array.isArray(attachments) ? attachments : []
+      attachments: safeAttachments
     });
 
     // Reward answerer
@@ -49,7 +55,11 @@ exports.create = async (req, res, next) => {
 // @access  Public
 exports.list = async (req, res, next) => {
   try {
-    const answers = await Answer.find({ doubtId: req.params.doubtId })
+    const doubtId = req.params.doubtId || (typeof req.query.doubtId === 'string' ? req.query.doubtId : '');
+    if (!doubtId) {
+      return res.status(400).json({ message: 'doubtId is required' });
+    }
+    const answers = await Answer.find({ doubtId })
       .populate('answererId', 'name profilePhoto reputation badges collegeName isBot')
       .sort({ isAccepted: -1, upvotes: -1, createdAt: 1 })
       .lean();

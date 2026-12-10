@@ -6,6 +6,7 @@ import {
   FileText, UploadCloud, Trash2, Eye
 } from 'lucide-react';
 import { api } from '../services/api';
+import { toSafeHttpUrl, resolveAssetUrl } from '../utils/url';
 
 export default function Profile() {
   const { user, logout, setUser } = useContext(AuthContext);
@@ -256,13 +257,13 @@ export default function Profile() {
                 <GraduationCap size={15} className="text-violet-600" />
                 <span className="font-semibold">{user?.course || 'B.Tech CSE'} ({user?.year || '3rd Year'})</span>
               </div>
-              {user?.github && (
-                <a href={user.github} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-indigo-600 hover:underline">
+              {toSafeHttpUrl(user?.github) && (
+                <a href={toSafeHttpUrl(user.github)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-indigo-600 hover:underline">
                   <Globe size={15} /> <span>GitHub Profile</span>
                 </a>
               )}
-              {user?.linkedin && (
-                <a href={user.linkedin} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-blue-600 hover:underline">
+              {toSafeHttpUrl(user?.linkedin) && (
+                <a href={toSafeHttpUrl(user.linkedin)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-blue-600 hover:underline">
                   <ExternalLink size={15} /> <span>LinkedIn Profile</span>
                 </a>
               )}
@@ -299,9 +300,9 @@ export default function Profile() {
 
                 <div className="flex items-center gap-2">
                   <a
-                    href={user.resume}
+                    href={resolveAssetUrl(user.resume)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex-1 btn-primary py-2 px-3 text-xs flex items-center justify-center gap-1.5 font-bold"
                   >
                     <Eye size={14} /> View / Download
@@ -310,7 +311,7 @@ export default function Profile() {
                     <UploadCloud size={16} />
                     <input
                       type="file"
-                      accept=".pdf,.doc,.docx,.txt"
+                      accept=".pdf,.doc,.docx"
                       className="hidden"
                       onChange={(e) => {
                         if (e.target.files && e.target.files[0]) {
@@ -338,7 +339,7 @@ export default function Profile() {
                   <span>{isUploadingResume ? 'Uploading Resume...' : 'Upload Student Resume'}</span>
                   <input
                     type="file"
-                    accept=".pdf,.doc,.docx,.txt"
+                    accept=".pdf,.doc,.docx"
                     className="hidden"
                     disabled={isUploadingResume}
                     onChange={(e) => {

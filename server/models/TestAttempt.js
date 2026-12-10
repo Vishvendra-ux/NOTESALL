@@ -13,5 +13,7 @@ const testAttemptSchema = new mongoose.Schema({
   endTime: { type: Date },
 }, { timestamps: true });
 
+testAttemptSchema.index({ userId: 1, testId: 1 });
+
 module.exports = mongoose.model('TestAttempt', testAttemptSchema);
 

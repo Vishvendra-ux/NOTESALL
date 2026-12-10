@@ -1,12 +1,26 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const { sanitizeOptionalHttpUrl } = require('../utils/urlValidator');
 
-exports.me = async (req, res, next) => { 
-  try { 
-    res.json(await User.findById(req.user._id).select('-password').populate('collegeId', 'name location')); 
-  } catch (error) { 
-    next(error); 
-  } 
+function sanitizeUserDoc(userDoc) {
+  if (!userDoc) return null;
+  const obj = typeof userDoc.toObject === 'function' ? userDoc.toObject() : { ...userDoc };
+  delete obj.password;
+  delete obj.lastPaymentId;
+  obj.isPro = Boolean(obj.isPro) && (!obj.proExpiresAt || new Date(obj.proExpiresAt) > new Date());
+  return obj;
+}
+
+exports.me = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id)
+      .select('-password -lastPaymentId')
+      .populate('collegeId', 'name location');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    res.json(sanitizeUserDoc(user));
+  } catch (error) {
+    next(error);
+  }
 };
 
 exports.profile = async (req, res, next) => { 
@@ -47,23 +61,25 @@ exports.updateProfile = async (req, res, next) => {
       });
     }
 
-    if (name) user.name = name;
-    if (bio !== undefined) user.bio = bio;
-    if (collegeName) user.collegeName = collegeName;
-    if (course) user.course = course;
-    if (year) user.year = year;
-    if (semester) user.semester = semester;
-    if (github !== undefined) user.github = github;
-    if (linkedin !== undefined) user.linkedin = linkedin;
-    if (profilePhoto) user.profilePhoto = profilePhoto;
-    if (careerGoal !== undefined) user.careerGoal = careerGoal;
-    if (Array.isArray(skills)) user.skills = skills.map(s => String(s).trim()).filter(Boolean);
+    if (typeof name === 'string' && name.trim()) user.name = name.trim().slice(0, 100);
+    if (typeof bio === 'string') user.bio = bio.trim().slice(0, 600);
+    if (typeof collegeName === 'string' && collegeName.trim()) user.collegeName = collegeName.trim().slice(0, 120);
+    if (typeof course === 'string' && course.trim()) user.course = course.trim().slice(0, 80);
+    if (typeof year === 'string' && year.trim()) user.year = year.trim().slice(0, 40);
+    if (typeof semester === 'string' && semester.trim()) user.semester = semester.trim().slice(0, 40);
+    if (github !== undefined) user.github = sanitizeOptionalHttpUrl(github, 'GitHub URL');
+    if (linkedin !== undefined) user.linkedin = sanitizeOptionalHttpUrl(linkedin, 'LinkedIn URL');
+    if (profilePhoto !== undefined && profilePhoto !== '') {
+      user.profilePhoto = sanitizeOptionalHttpUrl(profilePhoto, 'Profile photo URL');
+    }
+    if (typeof careerGoal === 'string') user.careerGoal = careerGoal.trim().slice(0, 120);
+    if (Array.isArray(skills)) user.skills = skills.map(s => String(s).trim()).filter(Boolean).slice(0, 25);
 
     await user.save();
 
-    const updatedUser = await User.findById(user._id).select('-password');
+    const updatedUser = await User.findById(user._id).select('-password -lastPaymentId');
     console.log(`✅ Profile updated for: ${updatedUser.email}`);
-    res.json(updatedUser);
+    res.json(sanitizeUserDoc(updatedUser));
   } catch (error) {
     next(error);
   }

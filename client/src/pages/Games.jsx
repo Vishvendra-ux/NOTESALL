@@ -25,7 +25,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
-import { gameService, getAuthToken } from '../services/api';
+import { gameService, getAuthToken, getSocketUrl } from '../services/api';
 import GameRoomCard from '../components/games/GameRoomCard';
 import FamousGameCard from '../components/games/FamousGameCard';
 import HostRoomModal from '../components/games/HostRoomModal';
@@ -131,9 +131,7 @@ export default function Games() {
 
   // Socket.IO real-time setup
   useEffect(() => {
-    const socketUrl =
-      import.meta.env.VITE_API_URL?.replace('/api', '') ||
-      (['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'http://localhost:5001' : '/');
+    const socketUrl = getSocketUrl();
     const token = getAuthToken();
 
     try {
@@ -284,6 +282,7 @@ export default function Games() {
       fetchData();
     } catch (err) {
       console.error(err);
+      showToast(err.response?.data?.message || 'Failed to update room status.');
     }
   };
 
@@ -517,6 +516,20 @@ export default function Games() {
               </div>
             </div>
           </div>
+
+          {/* Error Alert */}
+          {error && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/40 px-4 py-3 text-sm font-medium text-rose-700 dark:text-rose-300">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => fetchData(true)}
+                className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* Rooms Grid */}
           {loading ? (

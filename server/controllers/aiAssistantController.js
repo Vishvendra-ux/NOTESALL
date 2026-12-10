@@ -496,56 +496,160 @@ exports.getQuota = async (req, res, next) => {
   }
 };
 
+const MAX_AI_PROMPT_LENGTH = 2000;
+const MAX_RAG_KEYWORDS = 12;
+
+/**
+ * Atomically reserves 1 daily AI question slot for the user before calling Gemini,
+ * eliminating the concurrent TOCTOU quota bypass race.
+ */
+async function reserveAiQuotaSlot(user) {
+  const isPro = isUserPro(user);
+  const today = getUtcDateString();
+
+  if (isPro) {
+    const doc = await AiUsage.findOneAndUpdate(
+      { user: user._id, date: today },
+      { $inc: { questionCount: 1 }, $set: { lastPromptAt: new Date() } },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+    );
+    return {
+      allowed: true,
+      isPro: true,
+      today,
+      used: doc.questionCount,
+      remaining: null,
+      limit: null,
+    };
+  }
+
+  // First try atomic conditional increment on an existing doc below limit
+  const updated = await AiUsage.findOneAndUpdate(
+    { user: user._id, date: today, questionCount: { $lt: FREE_DAILY_LIMIT } },
+    { $inc: { questionCount: 1 }, $set: { lastPromptAt: new Date() } },
+    { returnDocument: 'after' }
+  );
+  if (updated) {
+    return {
+      allowed: true,
+      isPro: false,
+      today,
+      used: updated.questionCount,
+      remaining: Math.max(0, FREE_DAILY_LIMIT - updated.questionCount),
+      limit: FREE_DAILY_LIMIT,
+    };
+  }
+
+  // No doc matched (< limit). Either doc doesn't exist yet today, or limit is reached.
+  try {
+    const created = await AiUsage.create({
+      user: user._id,
+      date: today,
+      questionCount: 1,
+      lastPromptAt: new Date(),
+    });
+    return {
+      allowed: true,
+      isPro: false,
+      today,
+      used: created.questionCount,
+      remaining: Math.max(0, FREE_DAILY_LIMIT - created.questionCount),
+      limit: FREE_DAILY_LIMIT,
+    };
+  } catch (err) {
+    if (err.code === 11000) {
+      // Another concurrent request created today's doc; retry the bounded atomic increment once
+      const retry = await AiUsage.findOneAndUpdate(
+        { user: user._id, date: today, questionCount: { $lt: FREE_DAILY_LIMIT } },
+        { $inc: { questionCount: 1 }, $set: { lastPromptAt: new Date() } },
+        { returnDocument: 'after' }
+      );
+      if (retry) {
+        return {
+          allowed: true,
+          isPro: false,
+          today,
+          used: retry.questionCount,
+          remaining: Math.max(0, FREE_DAILY_LIMIT - retry.questionCount),
+          limit: FREE_DAILY_LIMIT,
+        };
+      }
+      const existing = await AiUsage.findOne({ user: user._id, date: today }).lean();
+      return {
+        allowed: false,
+        isPro: false,
+        today,
+        used: existing ? existing.questionCount : FREE_DAILY_LIMIT,
+        remaining: 0,
+        limit: FREE_DAILY_LIMIT,
+      };
+    }
+    throw err;
+  }
+}
+
+async function releaseAiQuotaSlot(userId, today) {
+  try {
+    await AiUsage.updateOne(
+      { user: userId, date: today, questionCount: { $gt: 0 } },
+      { $inc: { questionCount: -1 } }
+    );
+  } catch {
+    // Non-fatal rollback error
+  }
+}
+
 /**
  * Controller endpoint: POST /api/ai/chat or /api/ai-assistant/chat
  * Primary entry point for 24/7 AI Study Tutor & Note-Grounded Exam Copilot
  */
 exports.ask = async (req, res, next) => {
+  let reservedSlot = null;
   try {
-    const rawPrompt = String(req.body.message || req.body.prompt || '').trim();
-    const mode = String(req.body.mode || '').trim(); // 'summary' | 'viva' | 'analogy' | 'university_questions' | 'custom'
-    const noteId = req.body.noteId;
-    const clientNoteContext = req.body.noteContext;
+    const rawPrompt = typeof (req.body.message ?? req.body.prompt) === 'string'
+      ? String(req.body.message ?? req.body.prompt).trim()
+      : '';
+    const mode = typeof req.body.mode === 'string' ? req.body.mode.trim() : ''; // 'summary' | 'viva' | 'analogy' | 'university_questions' | 'custom'
+    const noteId = typeof req.body.noteId === 'string' ? req.body.noteId.trim() : '';
 
     if (!rawPrompt && !mode) {
       return res.status(400).json({ message: 'A question or prompt is required.' });
+    }
+
+    if (rawPrompt.length > MAX_AI_PROMPT_LENGTH) {
+      return res.status(400).json({
+        message: `Prompt is too long. Please keep messages under ${MAX_AI_PROMPT_LENGTH} characters.`,
+      });
     }
 
     if (!req.user) {
       return res.status(401).json({ message: 'Please log in to chat with the 24/7 AI Tutor and track your daily questions.' });
     }
 
-    const isPro = isUserPro(req.user);
-    const today = getUtcDateString();
-
-    // 1. Enforce Per-Student Daily Rate Limit Quota
-    const currentUsage = await AiUsage.findOne({ user: req.user._id, date: today });
-    const currentCount = currentUsage ? currentUsage.questionCount : 0;
-
-    if (!isPro && currentCount >= FREE_DAILY_LIMIT) {
+    // 1. Atomically reserve a daily quota slot BEFORE calling Gemini (prevents race bypass)
+    const reservation = await reserveAiQuotaSlot(req.user);
+    if (!reservation.allowed) {
       return res.status(429).json({
         message: `Daily free AI study quota reached (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT} questions used today). Quota resets at midnight UTC. Upgrade to NOTESX Pro for unlimited questions!`,
         quota: {
           isPro: false,
           limit: FREE_DAILY_LIMIT,
-          used: currentCount,
+          used: reservation.used,
           remaining: 0,
           resetsAt: getNextResetUtc()
         }
       });
     }
+    reservedSlot = reservation;
 
-    // 1b. If called from inside NoteViewerModal with a specific note, resolve the active note context
+    // 1b. Resolve active note strictly from MongoDB by validated ObjectId (never trust client-supplied noteContext)
     let activeNote = null;
-    if (noteId) {
+    if (noteId && /^[0-9a-fA-F]{24}$/.test(noteId)) {
       try {
         activeNote = await Note.findById(noteId).populate('subjectId', 'name').lean();
       } catch {
         activeNote = null;
       }
-    }
-    if (!activeNote && clientNoteContext && typeof clientNoteContext === 'object') {
-      activeNote = clientNoteContext;
     }
 
     // Build mode-specific prompt if invoked from Note Copilot
@@ -567,9 +671,9 @@ exports.ask = async (req, res, next) => {
       }
     }
 
-    // 2. Parallel search in Notes, Roadmaps, and Doubts for grounded RAG context
-    const keywords = extractKeywords(prompt);
-    const regexPattern = keywords.length > 0 ? keywords.map(escapeRegex).join('|') : escapeRegex(prompt);
+    // 2. Parallel search in Notes, Roadmaps, and Doubts for grounded RAG context (capped keywords)
+    const keywords = extractKeywords(prompt).slice(0, MAX_RAG_KEYWORDS);
+    const regexPattern = keywords.length > 0 ? keywords.map(escapeRegex).join('|') : escapeRegex(prompt.slice(0, 120));
     const keywordRegex = new RegExp(regexPattern, 'i');
 
     const [matchedNotes, matchedRoadmaps, matchedDoubts] = await Promise.all([
@@ -648,18 +752,17 @@ exports.ask = async (req, res, next) => {
       provider = 'notesx-docs';
     }
 
-    // 4. Atomically increment student's daily question count
-    const updatedUsage = await AiUsage.findOneAndUpdate(
-      { user: req.user._id, date: today },
-      {
-        $inc: { questionCount: 1, tokensUsed },
-        $set: { lastPromptAt: new Date() }
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
+    // 4. Record token usage on the already-reserved daily slot
+    if (tokensUsed > 0) {
+      await AiUsage.updateOne(
+        { user: req.user._id, date: reservedSlot.today },
+        { $inc: { tokensUsed } }
+      );
+    }
 
-    const newCount = updatedUsage.questionCount;
-    const remainingCount = isPro ? null : Math.max(0, FREE_DAILY_LIMIT - newCount);
+    const newCount = reservedSlot.used;
+    const remainingCount = reservedSlot.remaining;
+    const isPro = reservedSlot.isPro;
 
     // 5. Intelligent navigation routing
     const navigation = (geminiResult && geminiResult.navigation) || matchNavigationFromPrompt(prompt);
@@ -684,6 +787,9 @@ exports.ask = async (req, res, next) => {
       }
     });
   } catch (error) {
+    if (reservedSlot && req.user) {
+      await releaseAiQuotaSlot(req.user._id, reservedSlot.today);
+    }
     console.error('Error in aiAssistantController.ask:', error);
     next(error);
   }
@@ -784,5 +890,8 @@ exports.FREE_DAILY_LIMIT = FREE_DAILY_LIMIT;
 exports.isUserPro = isUserPro;
 exports.ensureAiTutorUser = ensureAiTutorUser;
 exports.generateDoubtAiSolution = generateDoubtAiSolution;
+exports.reserveAiQuotaSlot = reserveAiQuotaSlot;
+exports.releaseAiQuotaSlot = releaseAiQuotaSlot;
+exports.getNextResetUtc = getNextResetUtc;
 
 

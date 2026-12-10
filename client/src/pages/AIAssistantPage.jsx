@@ -61,7 +61,7 @@ export default function AIAssistantPage() {
         ...prev,
         {
           user: false,
-          text: data.message,
+          text: data.message || "Here's what I found from your course notes.",
           navigation: data.navigation || null,
           matchedDocs: data.matchedDocs || [],
           matchedRoadmap: data.matchedRoadmap || null,
@@ -76,7 +76,9 @@ export default function AIAssistantPage() {
       }
       let errorText = err.response?.data?.message;
       if (err.response?.status === 401) {
-        errorText = "🔒 Please **[Log In](/login)** to ask the 24/7 AI Study Tutor questions and track your daily quota.";
+        errorText = "🔒 Please [Log In](/login) to ask the 24/7 AI Study Tutor questions and track your daily quota.";
+      } else if (err.response?.status === 403 && err.response?.data?.code === 'DEMO_READ_ONLY') {
+        errorText = "👀 One-Time Demo Mode is read-only. [Sign in with Google](/login) to chat with the 24/7 AI Study Tutor!";
       } else if (err.response?.status === 429) {
         errorText = err.response?.data?.message || "⚠️ Daily free AI study limit reached (15/15 questions used today). Quota resets at midnight UTC. Upgrade to NOTESX Pro for unlimited questions!";
       } else if (!errorText) {
@@ -112,12 +114,14 @@ export default function AIAssistantPage() {
   const formatBold = (str) => {
     const escaped = escapeHtml(str);
     return escaped
+      .replace(/\[([^\]]+)\]\((\/[a-zA-Z0-9/_-]*)\)/g, '<a href="$2" class="font-bold text-indigo-600 underline hover:text-indigo-800">$1</a>')
       .replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
       .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-xs text-indigo-700 font-semibold">$1</code>');
   };
 
   const renderContent = (rawText) => {
-    const paragraphs = rawText.split('\n\n');
+    const safeText = String(rawText || '');
+    const paragraphs = safeText.split('\n\n');
     return paragraphs.map((para, pIdx) => {
       if (para.startsWith('### ')) {
         return (

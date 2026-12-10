@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, useMemo } from 'react';
+import { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Users, Plus, Search, Rocket, Sparkles, Code2, GitBranch, MessageSquare,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { buildTogetherService } from '../services/api';
+import { toSafeHttpUrl } from '../utils/url';
 import { BotBadge, RealDataBanner } from '../components/BotBadge';
 
 const CATEGORIES = [
@@ -87,7 +88,9 @@ export default function BuildTogether() {
   const [pitchError, setPitchError] = useState('');
 
   // Fetch projects from backend
+  const fetchSeqRef = useRef(0);
   const fetchProjects = async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -98,34 +101,35 @@ export default function BuildTogether() {
         status: statusFilter !== 'All' ? statusFilter : undefined,
         limit: 50
       });
-      setProjects(res.data?.projects || []);
+      if (seq !== fetchSeqRef.current) return;
+      const list = res.data?.projects || [];
+      setProjects(list);
 
       // If a project is currently viewed in detail modal, refresh its view
       if (selectedProject) {
-        const refreshed = (res.data?.projects || []).find(p => p._id === selectedProject._id);
+        const refreshed = list.find(p => p._id === selectedProject._id);
         if (refreshed) {
           setSelectedProject(refreshed);
         }
       }
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       console.error('Failed to fetch projects:', err);
       setError('Unable to load projects right now. Please try again.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchProjects();
-  }, [selectedCategory, selectedGoal, statusFilter]);
-
-  // Debounced search
-  useEffect(() => {
+    const delay = search.trim() ? 350 : 0;
     const timer = setTimeout(() => {
       fetchProjects();
-    }, 350);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [selectedCategory, selectedGoal, statusFilter, search]);
 
   // Sync user info into booking form when modal opens
   const openBookingModalForSlot = (project, slot) => {
@@ -886,22 +890,22 @@ export default function BuildTogether() {
               </div>
 
               <div className="flex items-center gap-2">
-                {selectedProject.githubUrl && (
+                {toSafeHttpUrl(selectedProject.githubUrl) && (
                   <a
-                    href={selectedProject.githubUrl}
+                    href={toSafeHttpUrl(selectedProject.githubUrl)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-indigo-600 hover:border-indigo-300 transition shadow-xs flex items-center gap-1.5 text-xs font-semibold"
                   >
                     <GitBranch size={15} />
                     <span>Shared Repo</span>
                   </a>
                 )}
-                {selectedProject.communicationLink && !selectedProject.isDemo && (
+                {toSafeHttpUrl(selectedProject.communicationLink) && !selectedProject.isDemo && (
                   <a
-                    href={selectedProject.communicationLink}
+                    href={toSafeHttpUrl(selectedProject.communicationLink)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-indigo-600 hover:border-indigo-300 transition shadow-xs flex items-center gap-1.5 text-xs font-semibold"
                   >
                     <MessageSquare size={15} className="text-indigo-600" />
@@ -1065,11 +1069,11 @@ export default function BuildTogether() {
                             <span className="px-2.5 py-1 rounded-xl bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold shrink-0">
                               Your Seat 🎉
                             </span>
-                          ) : slot.filledBy?.github ? (
+                          ) : toSafeHttpUrl(slot.filledBy?.github) ? (
                             <a
-                              href={slot.filledBy.github}
+                              href={toSafeHttpUrl(slot.filledBy.github)}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition shrink-0"
                               title="View Collaborator Profile"
                             >
@@ -1184,10 +1188,10 @@ export default function BuildTogether() {
                                 <span>{app.skillsSummary}</span>
                               </div>
                             )}
-                            {app.portfolioOrGithub && (
+                            {toSafeHttpUrl(app.portfolioOrGithub) && (
                               <div className="sm:col-span-2">
                                 <span className="font-bold text-slate-700">GitHub / Portfolio: </span>
-                                <a href={app.portfolioOrGithub} target="_blank" rel="noreferrer" className="text-indigo-600 underline font-medium">
+                                <a href={toSafeHttpUrl(app.portfolioOrGithub)} target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline font-medium">
                                   {app.portfolioOrGithub}
                                 </a>
                               </div>

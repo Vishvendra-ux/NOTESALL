@@ -1,9 +1,10 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const ProcessedPayment = require('../models/ProcessedPayment');
 
 const DEFAULT_PRO_DURATION_DAYS = 365;
-const MAX_PRO_DURATION_DAYS = 3650;
+const MAX_PRO_DURATION_DAYS = 365;
 
 /**
  * Cryptographically verify Razorpay's x-razorpay-signature header against the
@@ -78,9 +79,43 @@ exports.handleRazorpayWebhook = async (req, res, next) => {
         return res.status(200).json({ received: true, ignored: 'user_not_found' });
       }
 
+      // Validate currency & amount if present (or enforced via PRO_MIN_AMOUNT_PAISE)
+      const currency = paymentEntity.currency || subEntity.currency;
+      if (currency !== undefined && String(currency).toUpperCase() !== 'INR') {
+        return res.status(400).json({ message: 'Unsupported payment currency.' });
+      }
+      const rawAmount = paymentEntity.amount ?? subEntity.amount;
+      const minPaise = Number(process.env.PRO_MIN_AMOUNT_PAISE || 0);
+      if (rawAmount !== undefined) {
+        const numericAmount = Number(rawAmount);
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0 || (minPaise > 0 && numericAmount < minPaise)) {
+          return res.status(400).json({ message: 'Payment amount does not satisfy the Pro plan price.' });
+        }
+      } else if (minPaise > 0) {
+        return res.status(400).json({ message: 'Payment amount is required.' });
+      }
+
       const paymentId = String(paymentEntity.id || subEntity.id || '').trim();
-      if (paymentId && user.lastPaymentId === paymentId) {
-        return res.status(200).json({ received: true, duplicate: true });
+      if (paymentId) {
+        if (user.lastPaymentId === paymentId) {
+          return res.status(200).json({ received: true, duplicate: true });
+        }
+        // Atomic idempotency guard across concurrent webhook deliveries & retries
+        try {
+          await ProcessedPayment.create({
+            paymentId,
+            provider: 'razorpay',
+            event,
+            userId: user._id,
+            amount: rawAmount !== undefined ? Number(rawAmount) : null,
+            currency: currency ? String(currency).toUpperCase() : '',
+          });
+        } catch (dupErr) {
+          if (dupErr.code === 11000) {
+            return res.status(200).json({ received: true, duplicate: true });
+          }
+          throw dupErr;
+        }
       }
 
       const requestedDays = Number(notes.durationDays);
@@ -103,9 +138,14 @@ exports.handleRazorpayWebhook = async (req, res, next) => {
     }
 
     if (event === 'subscription.cancelled' || event === 'subscription.halted' || event === 'payment.refunded') {
-      const { user } = await findUserFromWebhookPayload(payload);
+      const { user, paymentEntity } = await findUserFromWebhookPayload(payload);
       if (!user) {
         return res.status(200).json({ received: true, ignored: 'user_not_found' });
+      }
+
+      // If a refund webhook references an older payment ID than the user's current active payment, don't revoke the newer subscription
+      if (event === 'payment.refunded' && paymentEntity.id && user.lastPaymentId && String(paymentEntity.id).trim() !== user.lastPaymentId) {
+        return res.status(200).json({ received: true, ignored: 'stale_payment_refund' });
       }
 
       user.isPro = false;

@@ -20,7 +20,7 @@ function DemoModeBanner() {
             <Compass size={11} /> One-Time Demo
           </span>
           <span>
-            You are surfing with a temporary guest pass (ends when you close this tab or after 2h).
+            You are surfing with a read-only temporary guest pass (ends when you close this tab or after 2h). Sign in to post, upload, or chat with AI.
           </span>
         </div>
         <div className="flex items-center gap-2">

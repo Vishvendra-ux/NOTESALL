@@ -45,17 +45,21 @@ app.use(cors({
   credentials: true
 }));
 
+const isProd = process.env.NODE_ENV === 'production';
+
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: isProd ? ["'self'"] : ["'self'", "'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
-      connectSrc: ["'self'", "http://localhost:5001", "http://localhost:5173", "https:"],
+      connectSrc: isProd
+        ? ["'self'", "https:", "wss:"]
+        : ["'self'", "http://localhost:5001", "http://localhost:5173", "ws://localhost:5001", "https:"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"]
     }
@@ -133,10 +137,16 @@ app.use((err, req, res, next) => {
     message = 'Uploads are temporarily unavailable until persistent storage is configured.';
   }
 
-  // Multer upload errors and bad ObjectIds are client mistakes, not server faults
+  // Multer upload errors, Mongoose validation errors, and bad ObjectIds are client mistakes, not server faults
   if (err.name === 'CastError') {
     statusCode = 400;
     message = 'Invalid identifier format';
+  } else if (err.name === 'ValidationError') {
+    statusCode = 400;
+    message = Object.values(err.errors || {})
+      .map((e) => e.message)
+      .filter(Boolean)
+      .join(', ') || 'Validation failed';
   } else if (err.code === 'LIMIT_FILE_SIZE') {
     statusCode = 413;
     message = 'Uploaded file is too large';

@@ -8,31 +8,30 @@ const Bookmark = require('../models/Bookmark');
 const NoteDownload = require('../models/NoteDownload');
 const NoteReport = require('../models/NoteReport');
 const User = require('../models/User');
+const { isSafeHttpUrl, asSafeString } = require('../utils/urlValidator');
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // ── List Notes with Filters, Sort & Pagination ──
 exports.list = async (req, res, next) => {
   try {
-    const {
-      search = '',
-      subjectId,
-      subject,
-      branchId,
-      branch,
-      courseId,
-      course,
-      year,
-      yearNumber,
-      semester,
-      semesterNumber,
-      unit,
-      topic,
-      fileType,
-      sort = 'newest',
-      page = 1,
-      limit = 20
-    } = req.query;
+    const search = asSafeString(req.query.search, '');
+    const subjectId = asSafeString(req.query.subjectId, '');
+    const subject = asSafeString(req.query.subject, '');
+    const branchId = asSafeString(req.query.branchId, '');
+    const branch = asSafeString(req.query.branch, '');
+    const courseId = asSafeString(req.query.courseId, '');
+    const course = asSafeString(req.query.course, '');
+    const year = asSafeString(req.query.year, '');
+    const yearNumber = asSafeString(req.query.yearNumber, '');
+    const semester = asSafeString(req.query.semester, '');
+    const semesterNumber = asSafeString(req.query.semesterNumber, '');
+    const unit = asSafeString(req.query.unit, '');
+    const topic = asSafeString(req.query.topic, '');
+    const fileType = asSafeString(req.query.fileType, '');
+    const sort = asSafeString(req.query.sort, 'newest');
+    const page = asSafeString(req.query.page, '1');
+    const limit = asSafeString(req.query.limit, '20');
 
     const filter = { status: 'approved' };
 
@@ -73,7 +72,8 @@ exports.list = async (req, res, next) => {
 
     // Year Filter
     if (yearNumber) {
-      filter.yearNumber = parseInt(yearNumber, 10);
+      const parsedYr = parseInt(yearNumber, 10);
+      if (Number.isFinite(parsedYr)) filter.yearNumber = parsedYr;
     } else if (year && year !== 'All Years') {
       const match = year.match(/\d+/);
       if (match) filter.yearNumber = parseInt(match[0], 10);
@@ -81,7 +81,8 @@ exports.list = async (req, res, next) => {
 
     // Semester Filter
     if (semesterNumber) {
-      filter.semesterNumber = parseInt(semesterNumber, 10);
+      const parsedSem = parseInt(semesterNumber, 10);
+      if (Number.isFinite(parsedSem)) filter.semesterNumber = parsedSem;
     } else if (semester && semester !== 'All Semesters') {
       const match = semester.match(/\d+/);
       if (match) filter.semesterNumber = parseInt(match[0], 10);
@@ -224,21 +225,22 @@ exports.create = async (req, res, next) => {
       externalLink = ''
     } = req.body;
 
-    const trimmedLink = (externalLink || req.body.link || req.body.fileUrl || '').trim();
+    const rawExternal = externalLink || req.body.link || req.body.fileUrl || '';
+    const trimmedLink = typeof rawExternal === 'string' ? rawExternal.trim() : '';
 
     if (!req.file && !trimmedLink) {
-      return res.status(400).json({ 
-        message: 'Please provide either a study document file or a public Google Drive / Docs / PDF link.' 
+      return res.status(400).json({
+        message: 'Please provide either a study document file or a public Google Drive / Docs / PDF link.'
       });
     }
 
-    if (trimmedLink && !/^https?:\/\//i.test(trimmedLink)) {
+    if (trimmedLink && !isSafeHttpUrl(trimmedLink)) {
       return res.status(400).json({
         message: 'Invalid link. Please provide a valid URL starting with http:// or https://'
       });
     }
 
-    if (!title || !title.trim()) {
+    if (typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ message: 'Note title is required' });
     }
 
@@ -311,13 +313,20 @@ exports.create = async (req, res, next) => {
 
     let parsedTags = [];
     try {
-      parsedTags = typeof tags === 'string' ? JSON.parse(tags) : tags;
-    } catch (e) {
-      parsedTags = typeof tags === 'string' ? tags.split(',').map(t => t.trim()) : [];
+      const rawParsed = typeof tags === 'string' ? JSON.parse(tags) : tags;
+      parsedTags = Array.isArray(rawParsed)
+        ? rawParsed.map((t) => String(t).trim()).filter(Boolean).slice(0, 15)
+        : [];
+    } catch {
+      parsedTags = typeof tags === 'string'
+        ? tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 15)
+        : [];
     }
 
-    const yrNum = parseInt(yearNumber || (validatedSubject?.yearNumber) || '1', 10);
-    const semNum = parseInt(semesterNumber || (validatedSubject?.semesterNumber) || '1', 10);
+    const parsedYr = parseInt(yearNumber || validatedSubject?.yearNumber || '1', 10);
+    const parsedSem = parseInt(semesterNumber || validatedSubject?.semesterNumber || '1', 10);
+    const yrNum = Number.isFinite(parsedYr) && parsedYr >= 1 && parsedYr <= 6 ? parsedYr : 1;
+    const semNum = Number.isFinite(parsedSem) && parsedSem >= 1 && parsedSem <= 12 ? parsedSem : 1;
 
     const note = await Note.create({
       title: title.trim(),
@@ -494,7 +503,7 @@ exports.addOrUpdateReview = async (req, res, next) => {
 
     if (note.subjectId) {
       const subjectStats = await Note.aggregate([
-        { $match: { subjectId: note.subjectId, isApproved: true, ratingCount: { $gt: 0 } } },
+        { $match: { subjectId: note.subjectId, status: 'approved', ratingCount: { $gt: 0 } } },
         { $group: { _id: null, avgRating: { $avg: '$ratingAverage' } } }
       ]);
       const subjAvg = subjectStats.length > 0 ? Number(subjectStats[0].avgRating.toFixed(1)) : newAvg;

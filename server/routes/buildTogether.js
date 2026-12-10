@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const controller = require('../controllers/buildTogetherController');
-const { protect, optionalProtect } = require('../middleware/authMiddleware');
+const { protect, optionalProtect, blockDemoWrites } = require('../middleware/authMiddleware');
 const ProjectCollab = require('../models/ProjectCollab');
 
 const illustrativeTitles = new Set([
@@ -25,12 +25,12 @@ async function blockIllustrativeProjectActions(req, res, next) {
 router.get('/', optionalProtect, controller.list);
 router.get('/:id', optionalProtect, controller.get);
 
-router.post('/', protect, controller.create);
-router.post('/:id/apply', protect, blockIllustrativeProjectActions, controller.apply);
-router.post('/:id/upvote', protect, blockIllustrativeProjectActions, controller.toggleUpvote);
-router.patch('/:id/demo', protect, blockIllustrativeProjectActions, controller.publishDemo);
-router.patch('/:id/applications/:appId', protect, blockIllustrativeProjectActions, controller.manageApplication);
-router.delete('/:id', protect, blockIllustrativeProjectActions, controller.delete);
+router.post('/', protect, blockDemoWrites, controller.create);
+router.post('/:id/apply', protect, blockDemoWrites, blockIllustrativeProjectActions, controller.apply);
+router.post('/:id/upvote', protect, blockDemoWrites, blockIllustrativeProjectActions, controller.toggleUpvote);
+router.patch('/:id/demo', protect, blockDemoWrites, blockIllustrativeProjectActions, controller.publishDemo);
+router.patch('/:id/applications/:appId', protect, blockDemoWrites, blockIllustrativeProjectActions, controller.manageApplication);
+router.delete('/:id', protect, blockDemoWrites, blockIllustrativeProjectActions, controller.delete);
 
 router.get('/:id/messages', protect, blockIllustrativeProjectActions, controller.getMessages);
 

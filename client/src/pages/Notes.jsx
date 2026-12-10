@@ -22,7 +22,7 @@ import UploadNoteModal from '../components/notes/UploadNoteModal';
 import ReportModal from '../components/notes/ReportModal';
 import LoadingSkeleton from '../components/notes/LoadingSkeleton';
 
-export default function Notes() {
+export default function Notes({ openUpload = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { id: routeNoteId } = useParams();
   const { user } = useContext(AuthContext);
@@ -77,9 +77,15 @@ export default function Notes() {
 
   // Modals
   const [activeViewerNote, setActiveViewerNote] = useState(null);
-  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(Boolean(openUpload));
   const [reportingNote, setReportingNote] = useState(null);
   const [successBanner, setSuccessBanner] = useState('');
+
+  useEffect(() => {
+    if (openUpload) {
+      setShowUploadModal(true);
+    }
+  }, [openUpload]);
 
   // ── 1. Fetch Categories on Mount ──
   useEffect(() => {
@@ -587,36 +593,48 @@ export default function Notes() {
   const handleSelectYear = (yr) => {
     const yrNum = typeof yr === 'object' ? yr.yearNumber : yr;
     setSelectedYear(yrNum);
-    setSearchParams({
+    const branchVal = selectedBranch?.shortCode
+      ? selectedBranch.shortCode.toLowerCase()
+      : (selectedBranch?.slug || searchParams.get('branch'));
+    const nextParams = {
       category: selectedCategory?.slug || searchParams.get('category') || 'engineering-technology',
       course: selectedCourse?.slug || searchParams.get('course') || 'btech',
-      branch: selectedBranch?.shortCode ? selectedBranch.shortCode.toLowerCase() : (selectedBranch?.slug || searchParams.get('branch')),
-      year: yrNum
-    });
+      year: String(yrNum)
+    };
+    if (branchVal) nextParams.branch = branchVal;
+    setSearchParams(nextParams);
   };
 
   const handleSelectSemester = (sem) => {
     const semNum = typeof sem === 'object' ? sem.semesterNumber : sem;
     setSelectedSemester(semNum);
-    setSearchParams({
+    const branchVal = selectedBranch?.shortCode
+      ? selectedBranch.shortCode.toLowerCase()
+      : (selectedBranch?.slug || searchParams.get('branch'));
+    const nextParams = {
       category: selectedCategory?.slug || searchParams.get('category') || 'engineering-technology',
       course: selectedCourse?.slug || searchParams.get('course') || 'btech',
-      branch: selectedBranch?.shortCode ? selectedBranch.shortCode.toLowerCase() : (selectedBranch?.slug || searchParams.get('branch')),
-      year: typeof selectedYear === 'object' ? selectedYear.yearNumber : (selectedYear || searchParams.get('year') || '3'),
-      semester: semNum
-    });
+      year: String(typeof selectedYear === 'object' ? selectedYear.yearNumber : (selectedYear || searchParams.get('year') || '3')),
+      semester: String(semNum)
+    };
+    if (branchVal) nextParams.branch = branchVal;
+    setSearchParams(nextParams);
   };
 
   const handleSelectSubject = (subj) => {
     setSelectedSubject(subj);
-    setSearchParams({
+    const branchVal = selectedBranch?.shortCode
+      ? selectedBranch.shortCode.toLowerCase()
+      : (selectedBranch?.slug || searchParams.get('branch'));
+    const nextParams = {
       category: selectedCategory?.slug || searchParams.get('category') || 'engineering-technology',
       course: selectedCourse?.slug || searchParams.get('course') || 'btech',
-      branch: selectedBranch?.shortCode ? selectedBranch.shortCode.toLowerCase() : (selectedBranch?.slug || searchParams.get('branch')),
-      year: typeof selectedYear === 'object' ? selectedYear.yearNumber : (selectedYear || searchParams.get('year') || '3'),
-      semester: typeof selectedSemester === 'object' ? selectedSemester.semesterNumber : (selectedSemester || searchParams.get('semester') || '5'),
+      year: String(typeof selectedYear === 'object' ? selectedYear.yearNumber : (selectedYear || searchParams.get('year') || '3')),
+      semester: String(typeof selectedSemester === 'object' ? selectedSemester.semesterNumber : (selectedSemester || searchParams.get('semester') || '5')),
       subject: subj.slug || subj._id
-    });
+    };
+    if (branchVal) nextParams.branch = branchVal;
+    setSearchParams(nextParams);
   };
 
   // ── Breadcrumb Navigation Jump ──

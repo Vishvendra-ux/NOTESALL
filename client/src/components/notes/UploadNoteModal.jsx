@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { AuthContext } from '../../context/AuthContext';
 import { hierarchyService, notesService } from '../../services/api';
+import { toSafeHttpUrl } from '../../utils/url';
 
 const getLinkDetails = (url) => {
   if (!url) return null;
@@ -265,8 +266,8 @@ export default function UploadNoteModal({
       return;
     }
 
-    if (selectedFile.size > 25 * 1024 * 1024) {
-      setError('File size exceeds the 25 MB maximum limit.');
+    if (selectedFile.size > 15 * 1024 * 1024) {
+      setError('File size exceeds the 15 MB maximum limit.');
       setFile(null);
       return;
     }
@@ -584,10 +585,10 @@ export default function UploadNoteModal({
                   placeholder="Paste Google Drive, Google Docs, or PDF public link (e.g. https://drive.google.com/...)"
                   className="input-field pl-9 pr-24 py-2.5 text-xs"
                 />
-                {externalLink.trim() && (
+                {toSafeHttpUrl(externalLink) && (
                   <div className="absolute inset-y-0 right-1.5 flex items-center">
                     <a
-                      href={externalLink}
+                      href={toSafeHttpUrl(externalLink)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition shadow-xs"
@@ -641,7 +642,7 @@ export default function UploadNoteModal({
               }`}>
                 <input
                   type="file"
-                  accept=".pdf,.doc,.docx,.ppt,.pptx,image/*"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png"
                   className="sr-only"
                   onChange={handleFileChange}
                 />
@@ -669,7 +670,7 @@ export default function UploadNoteModal({
                     <Upload size={22} className="text-indigo-600 mb-1" />
                     <b className="text-xs text-slate-800 dark:text-slate-200">Choose PDF, Word, PowerPoint, or Image</b>
                     <span className="text-[11px] text-slate-500 mt-0.5">
-                      Max size: 25 MB • Executables strictly blocked
+                      Max size: 15 MB • Executables strictly blocked
                     </span>
                   </>
                 )}

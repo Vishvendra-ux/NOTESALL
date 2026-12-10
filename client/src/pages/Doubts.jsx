@@ -13,10 +13,9 @@ import AskDoubtModal from '../components/doubts/AskDoubtModal';
 import { RealDataBanner } from '../components/BotBadge';
 import DoubtDetail from '../components/doubts/DoubtDetail';
 
-export default function Doubts() {
+export default function Doubts({ openAsk = false }) {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const { user } = useContext(AuthContext);
 
   // If URL has /doubts/:id (excluding 'ask'), render DoubtDetail
@@ -24,7 +23,14 @@ export default function Doubts() {
     return <DoubtDetail />;
   }
 
-  return <DoubtList user={user} isAskDirectly={id === 'ask'} searchParams={searchParams} setSearchParams={setSearchParams} />;
+  return (
+    <DoubtList
+      user={user}
+      isAskDirectly={openAsk || id === 'ask'}
+      searchParams={searchParams}
+      setSearchParams={setSearchParams}
+    />
+  );
 }
 
 function DoubtList({ user, isAskDirectly = false, searchParams, setSearchParams }) {
@@ -518,8 +524,8 @@ function DoubtList({ user, isAskDirectly = false, searchParams, setSearchParams 
       <AskDoubtModal
         isOpen={isAskModalOpen}
         onClose={handleCloseAskModal}
-        onSubmitSuccess={(newDoubt) => {
-          handleAskSuccess(newDoubt);
+        onSubmitSuccess={async (newDoubt) => {
+          await handleAskSuccess(newDoubt);
           if (isAskDirectly) {
             navigate('/doubts');
           }

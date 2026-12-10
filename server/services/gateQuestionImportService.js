@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const GateQuestion = require('../models/GateQuestion');
 const syllabus = require('../data/gateSyllabus.json');
+const { stripDangerousHtml } = require('../utils/urlValidator');
 
 const MAX_BATCH_SIZE = 2000;
 
@@ -41,7 +42,7 @@ function validateRow(raw) {
     return { error: `unknown topicId "${topicId || '(missing)'}" for subject "${subjectId}"` };
   }
 
-  const questionHtml = asTrimmedString(raw.questionHtml || raw.question);
+  const questionHtml = stripDangerousHtml(asTrimmedString(raw.questionHtml || raw.question)).trim();
   if (!questionHtml) return { error: 'questionHtml is required' };
 
   const questionType = (asTrimmedString(raw.questionType).toUpperCase()) || 'MCQ';
@@ -76,7 +77,7 @@ function validateRow(raw) {
       questionHtml,
       options,
       correctAnswer,
-      explanationHtml: asTrimmedString(raw.explanationHtml || raw.explanation)
+      explanationHtml: stripDangerousHtml(asTrimmedString(raw.explanationHtml || raw.explanation)).trim()
     }
   };
 }

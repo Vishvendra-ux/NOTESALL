@@ -35,7 +35,20 @@ const submissionSchema = new mongoose.Schema({
   questionId: { type: String, required: true },
   language: { type: String, default: 'python' },
   code: { type: String },
-  status: { type: String, enum: ['Accepted', 'Wrong Answer', 'Syntax Error', 'Time Limit Exceeded'], default: 'Accepted' },
+  status: {
+    type: String,
+    enum: [
+      'Accepted',
+      'Wrong Answer',
+      'Syntax Error',
+      'Time Limit Exceeded',
+      'Runtime Error',
+      'Compilation Error',
+      'Memory Limit Exceeded',
+      'Error',
+    ],
+    default: 'Accepted',
+  },
   pointsAwarded: { type: Number, default: 0 },
   submittedAt: { type: Date, default: Date.now }
 });

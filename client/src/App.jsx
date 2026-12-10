@@ -56,7 +56,7 @@ function App() {
               <Route path="/colleges" element={<Colleges />} />
               <Route path="/colleges/:id" element={<CollegeCommunity />} />
               <Route path="/notes" element={<Notes />} />
-              <Route path="/notes/upload" element={<Notes />} />
+              <Route path="/notes/upload" element={<Notes openUpload />} />
               <Route path="/notes/:id" element={<Notes />} />
               <Route path="/gate" element={<Gate />} />
               <Route path="/gate/questions" element={<Gate />} />
@@ -65,7 +65,7 @@ function App() {
               <Route path="/gate/tests/:id" element={<Gate />} />
               <Route path="/gate/tests/:id/result" element={<Gate />} />
               <Route path="/doubts" element={<Doubts />} />
-              <Route path="/doubts/ask" element={<Doubts />} />
+              <Route path="/doubts/ask" element={<Doubts openAsk />} />
               <Route path="/doubts/:id" element={<Doubts />} />
               <Route path="/contests" element={<Contests />} />
               <Route path="/contests/:id" element={<Contests />} />
@@ -77,6 +77,10 @@ function App() {
               <Route path="/build-together/:id/workspace" element={<ProjectWorkspace />} />
               <Route path="/games" element={<Games />} />
               <Route path="/games/:gameId" element={<Games />} />
+            </Route>
+
+            {/* Admin-Only Routes */}
+            <Route element={<ProtectedRoute requiredRole="admin" />}>
               <Route path="/admin" element={<Dashboard />} />
               <Route path="/admin/gate-questions" element={<GateQuestionAdmin />} />
             </Route>

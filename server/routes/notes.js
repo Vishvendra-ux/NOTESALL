@@ -2,7 +2,7 @@ const router = require('express').Router();
 const multer = require('multer');
 const path = require('path');
 const controller = require('../controllers/noteController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, optionalProtect, blockDemoWrites } = require('../middleware/authMiddleware');
 const { uploadLimiter } = require('../middleware/rateLimiter');
 
 const { getStorage } = require('../middleware/uploadMiddleware');
@@ -10,22 +10,35 @@ const { getStorage } = require('../middleware/uploadMiddleware');
 // Multer Storage Configuration
 const storage = getStorage('notes');
 
-// Strict File Security Filter (Reject executables, accept only safe educational formats)
+const ALLOWED_NOTE_EXTENSIONS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.jpg', '.jpeg', '.png'];
+const ALLOWED_NOTE_MIMES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'image/jpeg',
+  'image/png',
+]);
+
+// Strict File Security Filter (Validate both extension and MIME type; reject executables)
 const fileFilter = (req, file, cb) => {
-  const allowedExtensions = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.jpg', '.jpeg', '.png'];
-  const ext = path.extname(file.originalname).toLowerCase();
+  const ext = path.extname(file.originalname || '').toLowerCase();
 
-  // Explicit blacklist rejection
-  const blacklisted = ['.exe', '.bat', '.sh', '.js', '.cmd', '.vbs', '.msi', '.com', '.php'];
+  const blacklisted = ['.exe', '.bat', '.sh', '.js', '.cmd', '.vbs', '.msi', '.com', '.php', '.html', '.htm', '.svg'];
   if (blacklisted.includes(ext)) {
-    return cb(new Error('Executable or script files are strictly prohibited.'), false);
+    const err = new Error('Executable or script files are strictly prohibited.');
+    err.statusCode = 400;
+    return cb(err, false);
   }
 
-  if (allowedExtensions.includes(ext)) {
-    cb(null, true);
-  } else {
-    cb(new Error('Invalid file type. Only PDF, Word (.doc, .docx), PowerPoint (.ppt, .pptx), and images are allowed.'), false);
+  if (ALLOWED_NOTE_EXTENSIONS.includes(ext) && ALLOWED_NOTE_MIMES.has(file.mimetype)) {
+    return cb(null, true);
   }
+
+  const err = new Error('Invalid file type. Only PDF, Word (.doc, .docx), PowerPoint (.ppt, .pptx), and PNG/JPG images are allowed.');
+  err.statusCode = 400;
+  return cb(err, false);
 };
 
 const upload = multer({
@@ -43,15 +56,15 @@ router.get('/', controller.list);
 router.get('/:id', controller.get);
 
 // ── Upload Note ──
-router.post('/', protect, uploadLimiter, upload.single('file'), controller.create);
+router.post('/', protect, blockDemoWrites, uploadLimiter, upload.single('file'), controller.create);
 
 // ── Interactions: Download, Bookmark, Report, Reviews ──
-router.post('/:id/download', controller.download);
-router.post('/:id/bookmark', protect, controller.toggleBookmark);
-router.post('/:id/report', protect, controller.report);
+router.post('/:id/download', optionalProtect, controller.download);
+router.post('/:id/bookmark', protect, blockDemoWrites, controller.toggleBookmark);
+router.post('/:id/report', protect, blockDemoWrites, controller.report);
 
 router.get('/:id/reviews', controller.getReviews);
-router.post('/:id/reviews', protect, controller.addOrUpdateReview);
-router.post('/:id/reviews/:reviewId/helpful', protect, controller.toggleHelpfulReview);
+router.post('/:id/reviews', protect, blockDemoWrites, controller.addOrUpdateReview);
+router.post('/:id/reviews/:reviewId/helpful', protect, blockDemoWrites, controller.toggleHelpfulReview);
 
 module.exports = router;

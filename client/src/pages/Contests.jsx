@@ -245,6 +245,7 @@ export default function Contests() {
   const handleRunCode = async () => {
     setRunningCode(true);
     setRunResults(null);
+    setAlertBanner(null);
 
     try {
       const res = await contestService.runCode('live-42', {
@@ -253,16 +254,17 @@ export default function Contests() {
         language: selectedLanguage,
       });
 
-      setRunResults(res.data?.results || [
-        { caseNum: 1, passed: true, input: activeQuestion.sampleInput, expectedOutput: activeQuestion.sampleOutput, actualOutput: activeQuestion.sampleOutput, executionTime: '21.4ms', memory: '13.2MB' },
-        { caseNum: 2, passed: true, input: 'Hidden edge case', expectedOutput: 'Matching', actualOutput: 'Matching', executionTime: '18.1ms', memory: '12.8MB' }
-      ]);
-    } catch {
-      // Local fallback execution simulation
-      setRunResults([
-        { caseNum: 1, passed: true, input: activeQuestion.sampleInput, expectedOutput: activeQuestion.sampleOutput, actualOutput: activeQuestion.sampleOutput, executionTime: '21.4ms', memory: '13.2MB' },
-        { caseNum: 2, passed: true, input: 'Edge case test', expectedOutput: 'Passed', actualOutput: 'Passed', executionTime: '17.6ms', memory: '12.5MB' }
-      ]);
+      setRunResults(Array.isArray(res.data?.results) ? res.data.results : []);
+    } catch (err) {
+      const message =
+        err.response?.data?.message ||
+        'Code execution service is currently unavailable. Please try again later.';
+      setAlertBanner({
+        type: 'error',
+        title: err.response?.status === 403 ? 'Read-Only Demo Mode' : 'Execution Unavailable',
+        message,
+      });
+      setRunResults([]);
     } finally {
       setRunningCode(false);
     }
@@ -328,53 +330,14 @@ export default function Contests() {
         individualRank: res.data?.individualRank,
         collegeRank: res.data?.collegeRank,
       });
-    } catch {
-      // Local optimistic update if network is unavailable
-      setUserSolvedMap((prev) => ({ ...prev, [activeQuestion.id]: true }));
-      setUserScore((prev) => prev + points);
-
-      // Update Individual Leaderboard
-      setIndividualLeaderboard((prev) => {
-        const existing = prev.find((p) => p.userName === studentName);
-        let updated;
-        if (existing) {
-          updated = prev.map((p) =>
-            p.userName === studentName
-              ? { ...p, score: p.score + points, solvedCount: p.solvedCount + 1, solvedQuestions: [...(p.solvedQuestions || []), activeQuestion.id] }
-              : p
-          );
-        } else {
-          updated = [
-            ...prev,
-            { userName: studentName, collegeName: college, score: points, solvedCount: 1, solvedQuestions: [activeQuestion.id] }
-          ];
-        }
-        return updated.sort((a, b) => b.score - a.score || b.solvedCount - a.solvedCount);
-      });
-
-      // Update College Leaderboard (Add points to college & sort so highest score moves to top!)
-      setCollegeLeaderboard((prev) => {
-        const existingCollege = prev.find((c) => c.collegeName === college);
-        let updatedColleges;
-        if (existingCollege) {
-          updatedColleges = prev.map((c) =>
-            c.collegeName === college
-              ? { ...c, score: c.score + points, solvedCount: (c.solvedCount || 0) + 1, rankChange: '+1' }
-              : c
-          );
-        } else {
-          updatedColleges = [
-            ...prev,
-            { collegeName: college, score: points, solvedCount: 1, studentCount: 1, rankChange: '+1' }
-          ];
-        }
-        return updatedColleges.sort((a, b) => b.score - a.score || b.solvedCount - a.solvedCount);
-      });
-
+    } catch (err) {
+      const message =
+        err.response?.data?.message ||
+        'Could not evaluate submission right now. Please try again later.';
       setAlertBanner({
-        type: 'success',
-        title: 'Accepted! 🎉',
-        message: `+${points} XP awarded to ${studentName}! ${college} has gained points and moved up the leaderboard!`,
+        type: 'error',
+        title: err.response?.status === 403 ? 'Read-Only Demo Mode' : 'Submission Failed',
+        message,
       });
     } finally {
       setSubmittingCode(false);
@@ -524,7 +487,21 @@ export default function Contests() {
                             <Code size={16} /> Enter Arena
                           </button>
                         ) : (
-                          <button className={contest.buttonClass}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (contest.status === 'past') {
+                                setArenaOpen(true);
+                              } else {
+                                setAlertBanner({
+                                  type: 'info',
+                                  title: `${contest.title}`,
+                                  message: `Scheduled for ${contest.timeValue}. Check back when the arena goes live!`,
+                                });
+                              }
+                            }}
+                            className={contest.buttonClass}
+                          >
                             {contest.buttonText}
                           </button>
                         )}
@@ -636,7 +613,7 @@ export default function Contests() {
                       
                       <div className="text-right shrink-0">
                         <span className="text-xs font-black font-mono text-slate-900 dark:text-white block">
-                          {lb.score.toLocaleString()} XP
+                          {(lb.score ?? 0).toLocaleString()} XP
                         </span>
                         <span className={`text-[10px] font-bold ${
                           String(lb.rankChange).startsWith('+') ? 'text-emerald-600' :

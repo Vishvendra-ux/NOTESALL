@@ -1,7 +1,8 @@
 import { useState, useEffect, useContext, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { buildTogetherService, getAuthToken } from '../services/api';
+import { buildTogetherService, getAuthToken, getSocketUrl } from '../services/api';
+import { toSafeHttpUrl } from '../utils/url';
 import { io } from 'socket.io-client';
 import { ArrowLeft, Send, Users, ShieldCheck, Ticket } from 'lucide-react';
 
@@ -52,9 +53,8 @@ export default function ProjectWorkspace() {
         setGithubUrl(p.githubUrl || '');
         setMessages(messagesRes.data || []);
 
-        // Initialize Socket.io — same-origin in production, localhost in dev
-        const socketUrl = import.meta.env.VITE_API_URL?.replace('/api', '')
-          || (['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'http://localhost:5001' : '/');
+        // Initialize Socket.io pointing to backend origin
+        const socketUrl = getSocketUrl();
         const token = getAuthToken();
         const socket = io(socketUrl, {
           auth: { token }
@@ -189,9 +189,9 @@ export default function ProjectWorkspace() {
           </div>
         </div>
         <div className="hidden sm:flex items-center gap-2">
-          {project.members.map((m, i) => (
-            <div key={i} className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs" title={m.name}>
-              {m.avatar ? <img src={m.avatar} alt={m.name} className="w-full h-full rounded-full object-cover"/> : m.name.charAt(0)}
+          {(project.members || []).map((m, i) => (
+            <div key={i} className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs" title={m.name || 'Member'}>
+              {m.avatar ? <img src={m.avatar} alt={m.name || 'Member'} className="w-full h-full rounded-full object-cover"/> : (m.name?.charAt(0) || 'M')}
             </div>
           ))}
           <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold flex items-center gap-1.5">
@@ -236,8 +236,8 @@ export default function ProjectWorkspace() {
                 <p className="mt-0.5 text-xs text-emerald-900">Demo and project repository</p>
               </div>
               <div className="flex gap-2">
-                {project.demoUrl && <a href={project.demoUrl} target="_blank" rel="noreferrer" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Open demo</a>}
-                {project.githubUrl && <a href={project.githubUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100">Repository / README</a>}
+                {toSafeHttpUrl(project.demoUrl) && <a href={toSafeHttpUrl(project.demoUrl)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Open demo</a>}
+                {toSafeHttpUrl(project.githubUrl) && <a href={toSafeHttpUrl(project.githubUrl)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100">Repository / README</a>}
               </div>
             </section>
           )}

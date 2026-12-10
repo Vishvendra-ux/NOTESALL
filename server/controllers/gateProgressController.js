@@ -1,4 +1,13 @@
 const GateProgress = require('../models/GateProgress');
+const syllabus = require('../data/gateSyllabus.json');
+
+// Pre-build valid subject -> topic set from the official GATE syllabus
+const VALID_SYLLABUS_TOPICS = new Map(
+  (syllabus.subjects || []).map((subject) => [
+    subject.id,
+    new Set((subject.topics || []).map((topic) => topic.id)),
+  ])
+);
 
 const dateKey = (date) => date.toISOString().slice(0, 10);
 const dayBefore = (date) => {
@@ -37,6 +46,11 @@ const validateIds = (req, res) => {
   const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   if (!idPattern.test(topicId || '') || !idPattern.test(subjectId || '')) {
     res.status(400).json({ message: 'A valid topic and subject are required.' });
+    return false;
+  }
+  const validTopics = VALID_SYLLABUS_TOPICS.get(subjectId);
+  if (!validTopics || !validTopics.has(topicId)) {
+    res.status(400).json({ message: 'Unknown GATE subject or topic identifier.' });
     return false;
   }
   return true;

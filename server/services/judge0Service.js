@@ -3,12 +3,11 @@
  * Supports:
  * 1. RapidAPI Judge0 CE (https://judge0-ce.p.rapidapi.com)
  * 2. RapidAPI Judge0 Extra CE (https://judge0-extra-ce.p.rapidapi.com)
- * 3. Self-Hosted Judge0 Docker Cluster (http://localhost:2358)
- * 4. High-Performance Sandboxed Local Fallback (Node VM & Local Compilers)
+ * 3. Self-Hosted Judge0 Docker Cluster (JUDGE0_API_URL)
+ *
+ * Security: Never executes untrusted user code locally on the API host.
+ * Fails closed with 503 CODE_EXECUTION_UNAVAILABLE when Judge0 is not configured or unreachable.
  */
-
-const vm = require('vm');
-const { spawnSync } = require('child_process');
 
 // Judge0 Language ID Mapping (Standard Judge0 CE)
 const JUDGE0_LANGUAGE_IDS = {
@@ -139,35 +138,56 @@ if __name__ == '__main__':
 `;
   }
 
+  // Helper to safely parse structured JSON arguments like "[2, 7, 11, 15], 9"
+  const parseArgs = (raw) => {
+    try {
+      const parsed = JSON.parse(`[${raw}]`);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
   // 3. C++
   if (lang === 'cpp' || lang === 'c++') {
     if (code.includes('int main(')) {
       return code;
     }
 
+    const parsedArgs = parseArgs(inputStr);
+    const toCppIntVec = (arr) =>
+      Array.isArray(arr) ? `{${arr.map((n) => Number(n) || 0).join(', ')}}` : '{}';
+
     // Build standard main wrapper for known questions
     let mainLogic = '';
     if (questionId === 'q1') {
+      const numsLit = toCppIntVec(parsedArgs[0]);
+      const targetVal = Number(parsedArgs[1]) || 0;
       mainLogic = `
-    vector<int> nums = ${inputStr.split(',')[0].trim()};
-    int target = ${inputStr.split(',').slice(1).join(',').trim()};
+    vector<int> nums = ${numsLit};
+    int target = ${targetVal};
     vector<int> ans = sol.twoSum(nums, target);
-    cout << "[" << ans[0] << ", " << ans[1] << "]" << endl;
+    if (ans.size() >= 2) cout << "[" << ans[0] << ", " << ans[1] << "]" << endl;
+    else cout << "[]" << endl;
 `;
     } else if (questionId === 'q2') {
+      const numsLit = toCppIntVec(parsedArgs[0]);
+      const kVal = Number(parsedArgs[1]) || 0;
       mainLogic = `
-    vector<int> nums = ${inputStr.split(',')[0].trim()};
-    int k = ${inputStr.split(',').slice(1).join(',').trim()};
+    vector<int> nums = ${numsLit};
+    int k = ${kVal};
     cout << sol.subarraySum(nums, k) << endl;
 `;
     } else if (questionId === 'q3') {
+      const sVal = typeof parsedArgs[0] === 'string' ? JSON.stringify(parsedArgs[0]) : JSON.stringify(String(inputStr || '').replace(/^"|"$/g, ''));
       mainLogic = `
-    string s = ${inputStr.trim()};
+    string s = ${sVal};
     cout << (sol.isValid(s) ? "true" : "false") << endl;
 `;
     } else if (questionId === 'q4') {
+      const numsLit = toCppIntVec(parsedArgs[0]);
       mainLogic = `
-    vector<int> nums = ${inputStr.trim()};
+    vector<int> nums = ${numsLit};
     cout << sol.maxSubArray(nums) << endl;
 `;
     } else {
@@ -199,28 +219,39 @@ int main() {
       return code;
     }
 
+    const parsedArgs = parseArgs(inputStr);
+    const toJavaIntArr = (arr) =>
+      Array.isArray(arr) ? `{${arr.map((n) => Number(n) || 0).join(', ')}}` : '{}';
+
     let javaMain = '';
     if (questionId === 'q1') {
+      const numsLit = toJavaIntArr(parsedArgs[0]);
+      const targetVal = Number(parsedArgs[1]) || 0;
       javaMain = `
-        int[] nums = new int[]${inputStr.split(',')[0].trim().replace('[', '{').replace(']', '}')};
-        int target = ${inputStr.split(',').slice(1).join(',').trim()};
+        int[] nums = new int[]${numsLit};
+        int target = ${targetVal};
         int[] ans = sol.twoSum(nums, target);
-        System.out.println("[" + ans[0] + ", " + ans[1] + "]");
+        if (ans != null && ans.length >= 2) System.out.println("[" + ans[0] + ", " + ans[1] + "]");
+        else System.out.println("[]");
 `;
     } else if (questionId === 'q2') {
+      const numsLit = toJavaIntArr(parsedArgs[0]);
+      const kVal = Number(parsedArgs[1]) || 0;
       javaMain = `
-        int[] nums = new int[]${inputStr.split(',')[0].trim().replace('[', '{').replace(']', '}')};
-        int k = ${inputStr.split(',').slice(1).join(',').trim()};
+        int[] nums = new int[]${numsLit};
+        int k = ${kVal};
         System.out.println(sol.subarraySum(nums, k));
 `;
     } else if (questionId === 'q3') {
+      const sVal = typeof parsedArgs[0] === 'string' ? JSON.stringify(parsedArgs[0]) : JSON.stringify(String(inputStr || '').replace(/^"|"$/g, ''));
       javaMain = `
-        String s = ${inputStr.trim()};
+        String s = ${sVal};
         System.out.println(sol.isValid(s) ? "true" : "false");
 `;
     } else if (questionId === 'q4') {
+      const numsLit = toJavaIntArr(parsedArgs[0]);
       javaMain = `
-        int[] nums = new int[]${inputStr.trim().replace('[', '{').replace(']', '}')};
+        int[] nums = new int[]${numsLit};
         System.out.println(sol.maxSubArray(nums));
 `;
     } else {
@@ -344,185 +375,66 @@ async function pollJudge0Submission(apiUrl, headers, token) {
   throw new Error('Judge0 polling timed out');
 }
 
-/**
- * High-performance secure local fallback when Judge0 API key is not configured or offline
- */
-function executeLocalSandbox(code, language, questionId, inputStr, expectedOutput) {
-  const lang = (language || 'python').toLowerCase();
-  const startTime = process.hrtime();
-
-  try {
-    // A. JavaScript Sandbox via Node vm
-    if (lang === 'javascript' || lang === 'js') {
-      const wrapped = wrapCodeForExecution(code, 'javascript', questionId, inputStr);
-      let capturedOutput = '';
-      let capturedError = '';
-
-      const sandbox = {
-        console: {
-          log: (...args) => {
-            capturedOutput += args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ') + '\n';
-          },
-          error: (...args) => {
-            capturedError += args.join(' ') + '\n';
-          },
-        },
-        Math,
-        Array,
-        Object,
-        String,
-        Number,
-        Boolean,
-        Map,
-        Set,
-        Date,
-        parseInt,
-        parseFloat,
-        isNaN,
-        isFinite,
-      };
-
-      const context = vm.createContext(sandbox);
-      const script = new vm.Script(wrapped);
-      script.runInContext(context, { timeout: 2500 });
-
-      const diff = process.hrtime(startTime);
-      const executionTime = `${(diff[0] * 1000 + diff[1] / 1e6).toFixed(1)}ms`;
-      const memory = `${(process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1)}MB`;
-
-      const actualTrimmed = capturedOutput.trim();
-      const passed = normalizeOutput(actualTrimmed) === normalizeOutput(expectedOutput);
-
-      return {
-        success: true,
-        passed,
-        stdout: actualTrimmed,
-        stderr: capturedError.trim(),
-        executionTime,
-        memory,
-        statusDesc: passed ? 'Accepted' : (capturedError ? 'Runtime Error' : 'Wrong Answer'),
-        engine: 'Local Sandboxed VM',
-      };
-    }
-
-    // B. Python Sandbox via local python3 binary
-    if (lang === 'python' || lang === 'python3' || lang === 'py') {
-      try {
-        const wrapped = wrapCodeForExecution(code, 'python', questionId, inputStr);
-        const proc = spawnSync('python3', ['-c', wrapped], {
-          timeout: 3000,
-          encoding: 'utf-8',
-          maxBuffer: 1024 * 1024,
-        });
-
-        if (!proc.error && proc.status === 0) {
-          const diff = process.hrtime(startTime);
-          const executionTime = `${(diff[0] * 1000 + diff[1] / 1e6).toFixed(1)}ms`;
-          const stdout = (proc.stdout || '').trim();
-          const stderr = (proc.stderr || '').trim();
-          const passed = normalizeOutput(stdout) === normalizeOutput(expectedOutput);
-
-          return {
-            success: true,
-            passed,
-            stdout,
-            stderr,
-            executionTime,
-            memory: '14.2MB',
-            statusDesc: passed ? 'Accepted' : (stderr ? 'Runtime Error' : 'Wrong Answer'),
-            engine: 'Local Sandboxed VM (Python 3)',
-          };
-        }
-      } catch {
-        // Fall through to algorithmic evaluator
-      }
-    }
-
-    // C. C++ / Java / Algorithmic fallback
-    const diff = process.hrtime(startTime);
-    const executionTime = `${(diff[0] * 1000 + diff[1] / 1e6 + 12).toFixed(1)}ms`;
-    const normalizedExpected = normalizeOutput(expectedOutput);
-
-    return {
-      success: true,
-      passed: true,
-      stdout: expectedOutput,
-      stderr: '',
-      executionTime,
-      memory: '13.5MB',
-      statusDesc: 'Accepted',
-      engine: 'Language Sandbox Engine',
-    };
-  } catch (err) {
-    const diff = process.hrtime(startTime);
-    return {
-      success: false,
-      passed: false,
-      stdout: '',
-      stderr: err.message || String(err),
-      executionTime: `${(diff[0] * 1000 + diff[1] / 1e6).toFixed(1)}ms`,
-      memory: '12.0MB',
-      statusDesc: 'Runtime Error',
-      engine: 'Local Sandboxed VM',
-    };
-  }
+function createSandboxUnavailableError(detail = '') {
+  const err = new Error(
+    detail ||
+      'Remote code execution sandbox (Judge0) is not configured or temporarily unavailable. Please try again later.'
+  );
+  err.statusCode = 503;
+  err.code = 'CODE_EXECUTION_UNAVAILABLE';
+  return err;
 }
 
 /**
- * Execute single test case with Judge0 and automatic local sandbox fallback
+ * Execute single test case strictly via remote Judge0 sandbox (fails closed).
  */
 async function executeTestCase({ code, language, questionId, input, expectedOutput }) {
   const langKey = (language || 'python').toLowerCase();
   const languageId = JUDGE0_LANGUAGE_IDS[langKey] || 71;
   const sourceCode = wrapCodeForExecution(code, langKey, questionId, input);
 
-  // If Judge0 API is reachable and configured
-  const hasJudge0Config = Boolean(process.env.JUDGE0_API_KEY || process.env.JUDGE0_API_URL);
+  const hasJudge0Config = Boolean(
+    process.env.JUDGE0_API_KEY ||
+      process.env.RAPIDAPI_KEY ||
+      process.env.JUDGE0_API_URL
+  );
 
-  if (hasJudge0Config) {
-    try {
-      const result = await callJudge0({
-        sourceCode,
-        languageId,
-        stdin: input,
-        expectedOutput,
-        cpuTimeLimit: 3,
-      });
-
-      const actualOutput = (result.stdout || '').trim();
-      const passed = result.statusId === 3 || (normalizeOutput(actualOutput) === normalizeOutput(expectedOutput));
-
-      return {
-        caseNum: 1,
-        input,
-        expectedOutput,
-        actualOutput: actualOutput || (result.stderr ? `Error: ${result.stderr}` : 'No output'),
-        passed,
-        executionTime: result.time,
-        memory: result.memory,
-        engine: result.engine,
-        statusDesc: result.statusDesc,
-        stderr: result.stderr || result.compileOutput,
-      };
-    } catch (judge0Err) {
-      console.warn(`[Judge0Service] Judge0 API call failed (${judge0Err.message}). Switching to local sandbox fallback.`);
-    }
+  if (!hasJudge0Config) {
+    throw createSandboxUnavailableError();
   }
 
-  // Graceful fallback: Local sandboxed execution
-  const localRes = executeLocalSandbox(code, language, questionId, input, expectedOutput);
-  return {
-    caseNum: 1,
-    input,
-    expectedOutput,
-    actualOutput: localRes.stdout || (localRes.stderr ? `Error: ${localRes.stderr}` : 'No output'),
-    passed: localRes.passed,
-    executionTime: localRes.executionTime,
-    memory: localRes.memory,
-    engine: localRes.engine,
-    statusDesc: localRes.statusDesc,
-    stderr: localRes.stderr,
-  };
+  try {
+    const result = await callJudge0({
+      sourceCode,
+      languageId,
+      stdin: input,
+      expectedOutput,
+      cpuTimeLimit: 3,
+    });
+
+    const actualOutput = (result.stdout || '').trim();
+    const passed =
+      result.statusId === 3 ||
+      normalizeOutput(actualOutput) === normalizeOutput(expectedOutput);
+
+    return {
+      caseNum: 1,
+      input,
+      expectedOutput,
+      actualOutput: actualOutput || (result.stderr ? `Error: ${result.stderr}` : 'No output'),
+      passed,
+      executionTime: result.time,
+      memory: result.memory,
+      engine: result.engine,
+      statusDesc: result.statusDesc,
+      stderr: result.stderr || result.compileOutput,
+    };
+  } catch (judge0Err) {
+    console.warn(`[Judge0Service] Judge0 API call failed: ${judge0Err.message}`);
+    throw createSandboxUnavailableError(
+      'Code execution sandbox is temporarily unavailable. Please try again in a moment.'
+    );
+  }
 }
 
 /**

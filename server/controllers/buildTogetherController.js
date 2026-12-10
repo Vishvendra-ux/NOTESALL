@@ -1,8 +1,12 @@
 const ProjectCollab = require('../models/ProjectCollab');
 const User = require('../models/User');
 const mongoose = require('mongoose');
+const { isSafeHttpUrl, sanitizeOptionalHttpUrl, asSafeString } = require('../utils/urlValidator');
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MAX_ROLES_NEEDED = 10;
+const MAX_ROLE_COUNT = 10;
+const MAX_TEAM_SLOTS = 20;
 
 // Helper to synthesize or ensure bookingSlots exists for any project
 function ensureBookingSlots(project) {
@@ -146,11 +150,12 @@ async function decorateProjects(projects, user) {
     return {
       ...p,
       isDemo,
-      githubUrl: isHttpUrl(p.githubUrl) ? p.githubUrl : '',
-      demoUrl: isHttpUrl(p.demoUrl) ? p.demoUrl : '',
+      githubUrl: isSafeHttpUrl(p.githubUrl) ? p.githubUrl : '',
+      demoUrl: isSafeHttpUrl(p.demoUrl) ? p.demoUrl : '',
+      creatorGithub: isSafeHttpUrl(p.creatorGithub) ? p.creatorGithub : '',
       // Invite links are private workspace credentials. Keep them out of
       // anonymous previews and away from logged-in users outside the team.
-      communicationLink: canAccessTeamChat ? (p.communicationLink || '') : '',
+      communicationLink: canAccessTeamChat && isSafeHttpUrl(p.communicationLink) ? p.communicationLink : '',
       bookingSlots: ensureBookingSlots(p),
       applications: (isCreator || isAdmin) ? applications : (mine ? [mine] : []),
       hasUpvoted: upvotedIds.has(key),
@@ -421,17 +426,15 @@ async function seedDefaultProjectsIfEmpty() {
 // @access  Public
 exports.list = async (req, res, next) => {
   try {
-    const {
-      search = '',
-      category,
-      targetGoal,
-      projectStage,
-      status,
-      tech,
-      sort = 'newest',
-      page = 1,
-      limit = 12
-    } = req.query;
+    const search = asSafeString(req.query.search, '');
+    const category = asSafeString(req.query.category, '');
+    const targetGoal = asSafeString(req.query.targetGoal, '');
+    const projectStage = asSafeString(req.query.projectStage, '');
+    const status = asSafeString(req.query.status, '');
+    const tech = asSafeString(req.query.tech, '');
+    const sort = asSafeString(req.query.sort, 'newest');
+    const page = asSafeString(req.query.page, '1');
+    const limit = asSafeString(req.query.limit, '12');
 
     const query = {};
 
@@ -547,21 +550,41 @@ exports.create = async (req, res, next) => {
       maxTeamSize
     } = req.body;
 
-    if (!title || !tagline || !description) {
+    if (
+      typeof title !== 'string' || !title.trim() ||
+      typeof tagline !== 'string' || !tagline.trim() ||
+      typeof description !== 'string' || !description.trim()
+    ) {
       return res.status(400).json({ message: 'Title, tagline, and project description are required.' });
     }
 
-    // Format roles needed
+    // Validate all optional external URLs strictly (http/https only)
+    let safeGithubUrl = '';
+    let safeDemoUrl = '';
+    let safeCommLink = '';
+    try {
+      safeGithubUrl = sanitizeOptionalHttpUrl(githubUrl, 'GitHub URL');
+      safeDemoUrl = sanitizeOptionalHttpUrl(demoUrl, 'Demo URL');
+      safeCommLink = sanitizeOptionalHttpUrl(communicationLink, 'Communication link');
+    } catch (urlErr) {
+      return res.status(400).json({ message: urlErr.message });
+    }
+    const safeCreatorGithub = isSafeHttpUrl(req.user.github) ? req.user.github : '';
+
+    // Format and bound roles needed to prevent allocation DoS
     let parsedRoles = [];
     if (Array.isArray(rolesNeeded)) {
-      parsedRoles = rolesNeeded.filter(r => r.roleTitle && r.roleTitle.trim()).map(r => ({
-        roleTitle: r.roleTitle.trim(),
-        count: Math.max(1, Number(r.count) || 1),
-        filled: 0,
-        skills: Array.isArray(r.skills)
-          ? r.skills
-          : (typeof r.skills === 'string' ? r.skills.split(',').map(s => s.trim()).filter(Boolean) : [])
-      }));
+      parsedRoles = rolesNeeded
+        .filter(r => r && typeof r.roleTitle === 'string' && r.roleTitle.trim())
+        .slice(0, MAX_ROLES_NEEDED)
+        .map(r => ({
+          roleTitle: r.roleTitle.trim().slice(0, 80),
+          count: Math.min(MAX_ROLE_COUNT, Math.max(1, parseInt(r.count, 10) || 1)),
+          filled: 0,
+          skills: Array.isArray(r.skills)
+            ? r.skills.map(s => String(s).trim()).filter(Boolean).slice(0, 10)
+            : (typeof r.skills === 'string' ? r.skills.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10) : [])
+        }));
     }
 
     if (parsedRoles.length === 0) {
@@ -574,12 +597,12 @@ exports.create = async (req, res, next) => {
     // Format tech stack
     let parsedTech = [];
     if (Array.isArray(techStack)) {
-      parsedTech = techStack;
+      parsedTech = techStack.map(s => String(s).trim()).filter(Boolean).slice(0, 20);
     } else if (typeof techStack === 'string') {
-      parsedTech = techStack.split(',').map(s => s.trim()).filter(Boolean);
+      parsedTech = techStack.split(',').map(s => s.trim()).filter(Boolean).slice(0, 20);
     }
 
-    // Auto-generate Booking Slots like a ticket booking system!
+    // Auto-generate Booking Slots capped at MAX_TEAM_SLOTS!
     // Slot 1: Project Pitcher & Lead (Reserved)
     const bookingSlots = [
       {
@@ -592,16 +615,17 @@ exports.create = async (req, res, next) => {
           name: req.user.name,
           college: req.user.collegeName || 'Campus Student',
           avatar: req.user.profilePhoto || '',
-          github: req.user.github || '',
+          github: safeCreatorGithub,
           confirmedAt: new Date()
         }
       }
     ];
 
     let slotCounter = 2;
-    parsedRoles.forEach(role => {
-      const count = Number(role.count) || 1;
+    for (const role of parsedRoles) {
+      const count = Math.min(MAX_ROLE_COUNT, Math.max(1, Number(role.count) || 1));
       for (let i = 0; i < count; i++) {
+        if (bookingSlots.length >= MAX_TEAM_SLOTS) break;
         bookingSlots.push({
           slotNumber: slotCounter++,
           roleTitle: count > 1 ? `${role.roleTitle} (Seat ${i + 1})` : role.roleTitle,
@@ -610,11 +634,13 @@ exports.create = async (req, res, next) => {
           filledBy: null
         });
       }
-    });
+      if (bookingSlots.length >= MAX_TEAM_SLOTS) break;
+    }
 
-    const calculatedTeamSize = Math.max(
-      bookingSlots.length,
-      Number(maxTeamSize) || bookingSlots.length
+    const requestedTeamSize = parseInt(maxTeamSize, 10) || bookingSlots.length;
+    const calculatedTeamSize = Math.min(
+      MAX_TEAM_SLOTS,
+      Math.max(2, bookingSlots.length, requestedTeamSize)
     );
 
     const project = await ProjectCollab.create({
@@ -632,11 +658,11 @@ exports.create = async (req, res, next) => {
       creatorName: req.user.name,
       creatorCollege: req.user.collegeName || 'Campus Student',
       creatorAvatar: req.user.profilePhoto || '',
-      creatorGithub: req.user.github || '',
-      githubUrl: githubUrl || '',
-      demoUrl: demoUrl || '',
+      creatorGithub: safeCreatorGithub,
+      githubUrl: safeGithubUrl,
+      demoUrl: safeDemoUrl,
       communicationChannel: communicationChannel || 'Discord',
-      communicationLink: communicationLink || '',
+      communicationLink: safeCommLink,
       maxTeamSize: calculatedTeamSize,
       members: [{
         userId: req.user._id,
@@ -674,8 +700,20 @@ exports.apply = async (req, res, next) => {
       portfolioOrGithub
     } = req.body;
 
-    if (!roleApplied || !pitchMessage) {
+    if (
+      typeof roleApplied !== 'string' || !roleApplied.trim() ||
+      typeof pitchMessage !== 'string' || !pitchMessage.trim()
+    ) {
       return res.status(400).json({ message: 'Role applied for and collaboration pitch message are required' });
+    }
+
+    let safePortfolioUrl = '';
+    try {
+      safePortfolioUrl = portfolioOrGithub
+        ? sanitizeOptionalHttpUrl(portfolioOrGithub, 'Portfolio / GitHub URL')
+        : (isSafeHttpUrl(req.user.github) ? req.user.github : '');
+    } catch (urlErr) {
+      return res.status(400).json({ message: urlErr.message });
     }
 
     const project = await ProjectCollab.findById(id);
@@ -738,12 +776,12 @@ exports.apply = async (req, res, next) => {
         applicantName: req.user.name,
         applicantCollege: req.user.collegeName || 'Campus Student',
         applicantEmail: req.user.email,
-        applicantPhoneOrContact: applicantPhoneOrContact ? applicantPhoneOrContact.trim() : '',
+        applicantPhoneOrContact: typeof applicantPhoneOrContact === 'string' ? applicantPhoneOrContact.trim() : '',
         applicantAvatar: req.user.profilePhoto || '',
         roleApplied: roleApplied.trim(),
-        skillsSummary: skillsSummary ? skillsSummary.trim() : '',
+        skillsSummary: typeof skillsSummary === 'string' ? skillsSummary.trim() : '',
         pitchMessage: pitchMessage.trim(),
-        portfolioOrGithub: portfolioOrGithub ? portfolioOrGithub.trim() : (req.user.github || ''),
+        portfolioOrGithub: safePortfolioUrl,
         status: 'pending'
       });
     } catch (err) {
@@ -1009,6 +1047,15 @@ exports.delete = async (req, res, next) => {
       Reaction.deleteMany({ targetType: 'project', targetId: project._id }),
       require('../models/ProjectMessage').deleteMany({ project: project._id })
     ]);
+    // Evict any connected sockets from the deleted project's chat room
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.in(String(project._id)).socketsLeave(String(project._id));
+      }
+    } catch {
+      // Non-fatal socket room eviction
+    }
     res.json({ message: 'Project deleted successfully' });
   } catch (error) {
     next(error);

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const { sanitizeOptionalHttpUrl } = require('../utils/urlValidator');
 
 const DEMO_ACCOUNT_EMAIL = 'demo@notesx.edu';
 const DEMO_SESSION_TTL = '2h';
@@ -50,20 +51,27 @@ const googleClient = new OAuth2Client();
 // @desc    Register a new user
 // @route   POST /api/auth/register
 // @access  Public
-const register = async (req, res) => {
-  const { name, email, password } = req.body;
+const register = async (req, res, next) => {
+  const { name, email, password } = req.body || {};
 
   try {
-    if (!name || !email || !password) {
+    if (
+      typeof name !== 'string' || !name.trim() ||
+      typeof email !== 'string' || !email.trim() ||
+      typeof password !== 'string' || !password
+    ) {
       return res.status(400).json({ message: 'Name, email, and password are required' });
     }
 
     if (password.length < 6) {
       return res.status(400).json({ message: 'Password must be at least 6 characters' });
     }
+    if (password.length > 128) {
+      return res.status(400).json({ message: 'Password must be at most 128 characters' });
+    }
 
     // Explicitly reject any attempt to escalate privilege during registration
-    if (req.body.role && req.body.role.toLowerCase() === 'admin') {
+    if (typeof req.body.role === 'string' && req.body.role.toLowerCase() === 'admin') {
       return res.status(403).json({ message: 'Registration with administrative privileges is prohibited' });
     }
 
@@ -96,44 +104,45 @@ const register = async (req, res) => {
       res.status(400).json({ message: 'Invalid user data' });
     }
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    next(error);
   }
 };
 
 // @desc    Auth user & get token
 // @route   POST /api/auth/login
 // @access  Public
-const login = async (req, res) => {
-  const { email, password } = req.body;
+const login = async (req, res, next) => {
+  const { email, password } = req.body || {};
 
   try {
-    const cleanEmail = email ? email.toLowerCase().trim() : '';
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
     const user = await User.findOne({ email: cleanEmail });
 
     if (!user) {
-      console.log(`Login attempt failed: No user found with email '${cleanEmail}'`);
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (isMatch) {
-      console.log(`Login successful for: ${user.email} (${user.role})`);
       res.json(formatUserResponse(user, generateToken(user._id)));
     } else {
-      console.log(`Login attempt failed: Password mismatch for email '${cleanEmail}'`);
       res.status(401).json({ message: 'Invalid email or password' });
     }
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    next(error);
   }
 };
 
 // @desc    Google Sign In / Verified Sign-in
 // @route   POST /api/auth/google
 // @access  Public
-const googleLogin = async (req, res) => {
-  const { credential, token, idToken, name, email, picture } = req.body;
+const googleLogin = async (req, res, next) => {
+  const { credential, token, idToken, name, email, picture } = req.body || {};
 
   try {
     let verifiedEmail = null;
@@ -177,9 +186,9 @@ const googleLogin = async (req, res) => {
 
     // In development mode only: allow student accounts for testing
     if (!verifiedEmail) {
-      const cleanEmail = email ? email.toLowerCase().trim() : '';
-      const adminEmail = (process.env.ADMIN_EMAIL || 'pratapsinghvishvendra6@gmail.com').toLowerCase().trim();
-      const isAdminAccount = cleanEmail === adminEmail;
+      const cleanEmail = typeof email === 'string' ? email.toLowerCase().trim() : '';
+      const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+      const isAdminAccount = Boolean(adminEmail && cleanEmail === adminEmail);
 
       if (isAdminAccount) {
         return res.status(403).json({
@@ -234,7 +243,7 @@ const googleLogin = async (req, res) => {
 
     res.json(formatUserResponse(user, generateToken(user._id)));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    next(error);
   }
 };
 
@@ -298,7 +307,7 @@ const demoLogin = async (req, res) => {
 // @desc    Complete Student Onboarding (academic profile, coding handles, career goal, skills)
 // @route   PUT /api/auth/onboarding
 // @access  Private (Student)
-const completeStudentOnboarding = async (req, res) => {
+const completeStudentOnboarding = async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
     if (!user) {
@@ -339,10 +348,10 @@ const completeStudentOnboarding = async (req, res) => {
     user.course = String(course).trim();
     user.year = String(year).trim();
     user.semester = semester ? String(semester).trim() : 'Annual / Other';
-    if (github !== undefined) user.github = String(github).trim();
-    if (linkedin !== undefined) user.linkedin = String(linkedin).trim();
-    if (careerGoal !== undefined) user.careerGoal = String(careerGoal).trim();
-    if (bio !== undefined) user.bio = String(bio).trim();
+    if (github !== undefined) user.github = sanitizeOptionalHttpUrl(github, 'GitHub URL');
+    if (linkedin !== undefined) user.linkedin = sanitizeOptionalHttpUrl(linkedin, 'LinkedIn URL');
+    if (careerGoal !== undefined) user.careerGoal = String(careerGoal).trim().slice(0, 120);
+    if (bio !== undefined) user.bio = String(bio).trim().slice(0, 600);
 
     if (Array.isArray(skills)) {
       user.skills = skills.map(s => String(s).trim()).filter(Boolean);
@@ -404,19 +413,25 @@ const completeStudentOnboarding = async (req, res) => {
           fetchCodeChefStats(user.codingProfiles.handles.codechef),
         ]);
 
-        user.codingProfiles.leetcode = lcStats;
-        user.codingProfiles.codeforces = cfStats;
-        user.codingProfiles.codechef = ccStats;
+        const liveLc = lcStats?.source === 'live' ? lcStats : null;
+        const liveCf = cfStats?.source === 'live' ? cfStats : null;
+        const liveCc = ccStats?.source === 'live' ? ccStats : null;
 
-        const { score, totalProblems } = calculateUnifiedCodingScore({
-          leetcode: lcStats,
-          codeforces: cfStats,
-          codechef: ccStats,
-        });
+        if (liveLc || liveCf || liveCc) {
+          if (liveLc) user.codingProfiles.leetcode = liveLc;
+          if (liveCf) user.codingProfiles.codeforces = liveCf;
+          if (liveCc) user.codingProfiles.codechef = liveCc;
 
-        user.codingProfiles.codingScore = score;
-        user.codingProfiles.totalProblemsSolved = totalProblems;
-        user.codingProfiles.lastSyncedAt = new Date();
+          const { codingScore, totalProblemsSolved } = calculateUnifiedCodingScore({
+            leetcode: liveLc,
+            codeforces: liveCf,
+            codechef: liveCc,
+          });
+
+          user.codingProfiles.codingScore = codingScore;
+          user.codingProfiles.totalProblemsSolved = totalProblemsSolved;
+          user.codingProfiles.lastSyncedAt = new Date();
+        }
 
         if (!user.codingProfiles.verificationCode) {
           user.codingProfiles.verificationCode = `NOTESX-${user._id.toString().slice(-4).toUpperCase()}`;
@@ -431,24 +446,23 @@ const completeStudentOnboarding = async (req, res) => {
 
     res.json(formatUserResponse(user));
   } catch (error) {
-    console.error('Error completing onboarding:', error);
-    res.status(500).json({ message: error.message || 'Failed to complete onboarding' });
+    next(error);
   }
 };
 
 // @desc    Get user profile
 // @route   GET /api/auth/me
 // @access  Private
-const getMe = async (req, res) => {
+const getMe = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id).select('-password');
+    const user = await User.findById(req.user._id).select('-password -lastPaymentId');
     if (user) {
-      res.json(user);
+      res.json(formatUserResponse(user));
     } else {
       res.status(404).json({ message: 'User not found' });
     }
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    next(error);
   }
 };
 

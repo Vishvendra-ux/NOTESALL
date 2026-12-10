@@ -174,21 +174,73 @@ async function getOrSeedLiveContest() {
   return contest;
 }
 
+function stripSensitiveContestFields(contestObj) {
+  const cleaned = { ...contestObj };
+  delete cleaned.submissions;
+  if (Array.isArray(cleaned.questions)) {
+    cleaned.questions = cleaned.questions.map((q) => ({
+      ...q,
+      testCases: Array.isArray(q.testCases)
+        ? q.testCases.filter((tc) => !tc.isHidden)
+        : [],
+    }));
+  }
+  return cleaned;
+}
+
+async function resolveContestByParam(id, { populateCollege = false } = {}) {
+  let contest = null;
+  if (!id || id === 'live' || id === 'live-42' || id === 'weekly-coding-battle-42') {
+    contest = await getOrSeedLiveContest();
+  } else if (mongoose.Types.ObjectId.isValid(id)) {
+    const query = Contest.findById(id);
+    if (populateCollege) query.populate('collegeId', 'name logo');
+    contest = await query;
+  } else {
+    contest = await Contest.findOne({ slug: String(id) });
+  }
+  if (!contest) {
+    contest = await getOrSeedLiveContest();
+  }
+  return contest;
+}
+
+const MAX_CODE_LENGTH = 32768;
+const MAX_STORED_SUBMISSIONS = 200;
+const ALLOWED_SUBMISSION_STATUSES = new Set([
+  'Accepted',
+  'Wrong Answer',
+  'Syntax Error',
+  'Time Limit Exceeded',
+  'Runtime Error',
+  'Compilation Error',
+  'Memory Limit Exceeded',
+  'Error',
+]);
+
 exports.list = async (req, res, next) => {
   try {
     await getOrSeedLiveContest();
-    const filter = req.query.status ? { status: req.query.status } : {};
+    const statusParam = typeof req.query.status === 'string' ? req.query.status : '';
+    const filter = statusParam ? { status: statusParam } : {};
     const contests = await Contest.find(filter)
+      .select('-submissions')
       .populate('collegeId', 'name logo')
       .sort({ startTime: -1 })
       .lean();
 
-    const formatted = contests.map((c) => ({
-      ...c,
-      questionCount: c.questions ? c.questions.length : 4,
-      participantCount: (c.leaderboard ? c.leaderboard.length : 0) + 1240,
-      topCollege: c.collegeLeaderboard && c.collegeLeaderboard.length ? c.collegeLeaderboard[0].collegeName : 'IIT Delhi',
-    }));
+    const formatted = contests.map((c) => {
+      const cleaned = stripSensitiveContestFields(c);
+      return {
+        ...cleaned,
+        questionCount: c.questions ? c.questions.length : 4,
+        participantCount: (c.leaderboard ? c.leaderboard.length : 0) + 1240,
+        topCollege:
+          c.collegeLeaderboard && c.collegeLeaderboard.length
+            ? c.collegeLeaderboard[0].collegeName
+            : 'IIT Delhi',
+      };
+    });
 
     res.json(formatted);
   } catch (error) {
@@ -198,18 +250,7 @@ exports.list = async (req, res, next) => {
 
 exports.get = async (req, res, next) => {
   try {
-    let contest;
-    const { id } = req.params;
-
-    if (id === 'live-42' || id === 'weekly-coding-battle-42') {
-      contest = await getOrSeedLiveContest();
-    } else if (mongoose.Types.ObjectId.isValid(id)) {
-      contest = await Contest.findById(id).populate('collegeId', 'name logo');
-    }
-
-    if (!contest) {
-      contest = await getOrSeedLiveContest();
-    }
+    const contest = await resolveContestByParam(req.params.id, { populateCollege: true });
 
     // Sort leaderboards descending
     const individual = [...(contest.leaderboard || [])].sort((a, b) => {
@@ -223,7 +264,7 @@ exports.get = async (req, res, next) => {
       return b.solvedCount - a.solvedCount;
     });
 
-    const response = contest.toObject();
+    const response = stripSensitiveContestFields(contest.toObject());
     response.leaderboard = individual;
     response.collegeLeaderboard = college;
 
@@ -236,38 +277,34 @@ exports.get = async (req, res, next) => {
 exports.submitSolution = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { questionId, code, language, collegeName: rawCollege, userName: rawUser } = req.body;
+    const { questionId, code, language } = req.body || {};
 
-    if (!questionId) {
+    if (!questionId || typeof questionId !== 'string') {
       return res.status(400).json({ message: 'questionId is required' });
     }
-
-    let contest;
-    if (id === 'live-42' || id === 'weekly-coding-battle-42') {
-      contest = await getOrSeedLiveContest();
-    } else if (mongoose.Types.ObjectId.isValid(id)) {
-      contest = await Contest.findById(id);
+    if (typeof code !== 'string' || !code.trim()) {
+      return res.status(400).json({ message: 'Submission code is required' });
+    }
+    if (code.length > MAX_CODE_LENGTH) {
+      return res.status(400).json({ message: `Code exceeds maximum length of ${MAX_CODE_LENGTH} characters` });
     }
 
-    if (!contest) {
-      contest = await getOrSeedLiveContest();
-    }
+    const contest = await resolveContestByParam(id);
 
     const question = contest.questions.find((q) => q.id === questionId);
     if (!question) {
       return res.status(404).json({ message: 'Problem not found in this contest' });
     }
 
-    // Determine user and college name
-    const userName = (req.user && req.user.name) || rawUser || 'Student Coder';
-    const collegeName = (req.user && req.user.collegeName) || rawCollege || 'GLA University';
-    const userId = req.user ? req.user._id : null;
+    // Derive identity strictly from authenticated req.user (never trust client-supplied names/colleges)
+    const userId = req.user._id;
+    const userName = req.user.name || 'Student Coder';
+    const collegeName = req.user.collegeName || 'GLA University';
 
-    // Check if user already has an entry in leaderboard
-    let studentEntry = contest.leaderboard.find((entry) => {
-      if (userId && entry.userId && entry.userId.toString() === userId.toString()) return true;
-      return entry.userName.toLowerCase() === userName.toLowerCase() && entry.collegeName.toLowerCase() === collegeName.toLowerCase();
-    });
+    // Match leaderboard entry strictly by authenticated userId
+    let studentEntry = contest.leaderboard.find(
+      (entry) => entry.userId && entry.userId.toString() === userId.toString()
+    );
 
     const isAlreadySolved = studentEntry && studentEntry.solvedQuestions.includes(questionId);
 
@@ -286,35 +323,47 @@ exports.submitSolution = async (req, res, next) => {
 
     const points = question.points || 100;
 
-    // 1. Execute all test cases (visible and hidden) via Judge0 / Sandbox execution
+    // 1. Execute all test cases (visible and hidden) via Judge0
     const execResult = await runAllTestCases({
-      code: code || '',
-      language: language || 'python',
+      code,
+      language: typeof language === 'string' ? language : 'python',
       question,
       testCases: question.testCases,
     });
 
+    const redactHiddenCases = (results) =>
+      results.map((r) => ({
+        ...r,
+        input: r.isHidden ? 'Hidden test input' : r.input,
+        expectedOutput: r.isHidden ? 'Hidden' : r.expectedOutput,
+        actualOutput: r.isHidden ? (r.passed ? 'Hidden (Passed)' : 'Incorrect Output') : r.actualOutput,
+      }));
+
     // If any test case fails, reject submission with precise diagnostics
     if (!execResult.allPassed) {
       const failedCase = execResult.results.find((r) => !r.passed) || execResult.results[0];
-      const failStatus = failedCase.statusDesc || 'Wrong Answer';
+      const rawFailStatus = failedCase?.statusDesc || 'Wrong Answer';
+      const failStatus = ALLOWED_SUBMISSION_STATUSES.has(rawFailStatus) ? rawFailStatus : 'Error';
 
       contest.submissions.push({
         userId,
         userName,
         collegeName,
         questionId,
-        language: language || 'python',
-        code: code || '',
+        language: typeof language === 'string' ? language : 'python',
+        code: code.slice(0, 4096),
         status: failStatus,
         pointsAwarded: 0,
         submittedAt: new Date(),
       });
+      if (contest.submissions.length > MAX_STORED_SUBMISSIONS) {
+        contest.submissions = contest.submissions.slice(-MAX_STORED_SUBMISSIONS);
+      }
       await contest.save();
 
-      const failureMessage = failedCase.isHidden
+      const failureMessage = failedCase?.isHidden
         ? `Failed on hidden edge case #${failedCase.caseNum} (${failStatus}). Check constraints and edge cases.`
-        : `Failed on Test Case #${failedCase.caseNum} (${failStatus}). Expected: ${failedCase.expectedOutput}, Got: ${failedCase.actualOutput}`;
+        : `Failed on Test Case #${failedCase?.caseNum || 1} (${failStatus}). Expected: ${failedCase?.expectedOutput}, Got: ${failedCase?.actualOutput}`;
 
       return res.json({
         success: false,
@@ -323,13 +372,8 @@ exports.submitSolution = async (req, res, next) => {
         engine: execResult.engine,
         totalCases: execResult.totalCases,
         passedCases: execResult.passedCases,
-        failedCaseNum: failedCase.caseNum,
-        results: execResult.results.map((r) => ({
-          ...r,
-          input: r.isHidden ? 'Hidden test input' : r.input,
-          expectedOutput: r.isHidden ? 'Hidden' : r.expectedOutput,
-          actualOutput: r.isHidden && !r.passed ? 'Incorrect Output' : r.actualOutput,
-        })),
+        failedCaseNum: failedCase?.caseNum || 1,
+        results: redactHiddenCases(execResult.results),
         leaderboard: contest.leaderboard,
         collegeLeaderboard: contest.collegeLeaderboard,
       });
@@ -341,6 +385,7 @@ exports.submitSolution = async (req, res, next) => {
       studentEntry.solvedCount += 1;
       studentEntry.solvedQuestions.push(questionId);
       studentEntry.lastSolvedAt = new Date();
+      studentEntry.userName = userName;
       if (collegeName) studentEntry.collegeName = collegeName;
     } else {
       contest.leaderboard.push({
@@ -354,18 +399,21 @@ exports.submitSolution = async (req, res, next) => {
       });
     }
 
-    // Record accepted submission
+    // Record accepted submission (capped so document cannot approach 16MB BSON limit)
     contest.submissions.push({
       userId,
       userName,
       collegeName,
       questionId,
-      language: language || 'python',
-      code: code || '',
+      language: typeof language === 'string' ? language : 'python',
+      code: code.slice(0, 4096),
       status: 'Accepted',
       pointsAwarded: points,
       submittedAt: new Date(),
     });
+    if (contest.submissions.length > MAX_STORED_SUBMISSIONS) {
+      contest.submissions = contest.submissions.slice(-MAX_STORED_SUBMISSIONS);
+    }
 
     // 3. Update College Leaderboard (Inter-College Score)
     let collegeEntry = contest.collegeLeaderboard.find(
@@ -415,10 +463,11 @@ exports.submitSolution = async (req, res, next) => {
 
     await contest.save();
 
-    // Find new rankings
-    const individualRank = contest.leaderboard.findIndex(
-      (entry) => entry.userName.toLowerCase() === userName.toLowerCase() && entry.collegeName.toLowerCase() === collegeName.toLowerCase()
-    ) + 1;
+    // Find new rankings by authenticated userId
+    const individualRank =
+      contest.leaderboard.findIndex(
+        (entry) => entry.userId && entry.userId.toString() === userId.toString()
+      ) + 1;
 
     const collegeRank = contest.collegeLeaderboard.findIndex(
       (entry) => entry.collegeName.toLowerCase() === collegeName.toLowerCase()
@@ -437,7 +486,7 @@ exports.submitSolution = async (req, res, next) => {
       engine: execResult.engine,
       passedCases: execResult.passedCases,
       totalCases: execResult.totalCases,
-      results: execResult.results,
+      results: redactHiddenCases(execResult.results),
       leaderboard: contest.leaderboard,
       collegeLeaderboard: contest.collegeLeaderboard,
     });
@@ -448,8 +497,18 @@ exports.submitSolution = async (req, res, next) => {
 
 exports.runCode = async (req, res, next) => {
   try {
-    const { questionId, code, language, customInput } = req.body;
-    let contest = await getOrSeedLiveContest();
+    const { questionId, code, language, customInput } = req.body || {};
+    if (!questionId || typeof questionId !== 'string') {
+      return res.status(400).json({ message: 'questionId is required' });
+    }
+    if (typeof code !== 'string' || !code.trim()) {
+      return res.status(400).json({ message: 'Code is required' });
+    }
+    if (code.length > MAX_CODE_LENGTH) {
+      return res.status(400).json({ message: `Code exceeds maximum length of ${MAX_CODE_LENGTH} characters` });
+    }
+
+    const contest = await resolveContestByParam(req.params.id);
     const question = contest.questions.find((q) => q.id === questionId);
 
     if (!question) {
@@ -458,16 +517,18 @@ exports.runCode = async (req, res, next) => {
 
     // Run against sample test cases (non-hidden) or custom input
     let testCasesToRun;
-    if (customInput) {
+    if (typeof customInput === 'string' && customInput.trim()) {
+      if (customInput.length > 4096) {
+        return res.status(400).json({ message: 'Custom input is too large' });
+      }
       testCasesToRun = [{ input: customInput, expectedOutput: '', isHidden: false }];
     } else {
       testCasesToRun = (question.testCases || []).filter((tc) => !tc.isHidden);
-      if (testCasesToRun.length === 0) testCasesToRun = question.testCases || [];
     }
 
     const execResult = await runAllTestCases({
-      code: code || '',
-      language: language || 'python',
+      code,
+      language: typeof language === 'string' ? language : 'python',
       question,
       testCases: testCasesToRun,
     });
@@ -475,7 +536,7 @@ exports.runCode = async (req, res, next) => {
     res.json({
       success: execResult.allPassed,
       status: execResult.allPassed ? 'Passed' : 'Failed',
-      language: language || 'python',
+      language: typeof language === 'string' ? language : 'python',
       totalCases: execResult.totalCases,
       passedCases: execResult.passedCases,
       engine: execResult.engine,
@@ -488,7 +549,7 @@ exports.runCode = async (req, res, next) => {
 
 exports.getLeaderboard = async (req, res, next) => {
   try {
-    const contest = await getOrSeedLiveContest();
+    const contest = await resolveContestByParam(req.params.id);
     const individual = [...contest.leaderboard].sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       return b.solvedCount - a.solvedCount;
@@ -831,6 +892,18 @@ exports.syncCodingProfile = async (req, res, next) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    // 5-minute per-user cooldown to prevent scraping abuse against upstream coding platforms
+    const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+    const prevSyncedAt = userDoc.codingProfiles?.lastSyncedAt
+      ? new Date(userDoc.codingProfiles.lastSyncedAt).getTime()
+      : 0;
+    if (prevSyncedAt && Date.now() - prevSyncedAt < SYNC_COOLDOWN_MS) {
+      const waitSec = Math.ceil((SYNC_COOLDOWN_MS - (Date.now() - prevSyncedAt)) / 1000);
+      return res.status(429).json({
+        message: `Please wait ${waitSec}s before syncing your coding profiles again.`,
+      });
+    }
+
     const verificationCode =
       userDoc.codingProfiles?.verificationCode ||
       `NOTESX-${String(userDoc._id).slice(-4).toUpperCase()}`;
@@ -842,33 +915,45 @@ exports.syncCodingProfile = async (req, res, next) => {
       cleanCc ? fetchCodeChefStats(cleanCc) : Promise.resolve(null),
     ]);
 
-    const leetcodeData = lcStats
+    // Never persist fabricated hash-based "estimated" scores onto the live leaderboard
+    const liveLc = lcStats?.source === 'live' ? lcStats : null;
+    const liveCf = cfStats?.source === 'live' ? cfStats : null;
+    const liveCc = ccStats?.source === 'live' ? ccStats : null;
+
+    if (!liveLc && !liveCf && !liveCc) {
+      return res.status(502).json({
+        message:
+          'Could not verify any of the provided handles on LeetCode, Codeforces, or CodeChef right now. Check the usernames and try again.',
+      });
+    }
+
+    const leetcodeData = liveLc
       ? {
-          easy: lcStats.easy,
-          medium: lcStats.medium,
-          hard: lcStats.hard,
-          totalSolved: lcStats.totalSolved,
-          rating: lcStats.rating,
-          contestsAttended: lcStats.contestsAttended,
-          globalRanking: lcStats.globalRanking,
+          easy: liveLc.easy,
+          medium: liveLc.medium,
+          hard: liveLc.hard,
+          totalSolved: liveLc.totalSolved,
+          rating: liveLc.rating,
+          contestsAttended: liveLc.contestsAttended,
+          globalRanking: liveLc.globalRanking,
         }
       : { easy: 0, medium: 0, hard: 0, totalSolved: 0, rating: 0, contestsAttended: 0, globalRanking: 0 };
 
-    const codeforcesData = cfStats
+    const codeforcesData = liveCf
       ? {
-          rating: cfStats.rating,
-          maxRating: cfStats.maxRating,
-          rank: cfStats.rank,
-          totalSolved: cfStats.totalSolved,
+          rating: liveCf.rating,
+          maxRating: liveCf.maxRating,
+          rank: liveCf.rank,
+          totalSolved: liveCf.totalSolved,
         }
       : { rating: 0, maxRating: 0, rank: 'Unrated', totalSolved: 0 };
 
-    const codechefData = ccStats
+    const codechefData = liveCc
       ? {
-          rating: ccStats.rating,
-          maxRating: ccStats.maxRating,
-          stars: ccStats.stars,
-          totalSolved: ccStats.totalSolved,
+          rating: liveCc.rating,
+          maxRating: liveCc.maxRating,
+          stars: liveCc.stars,
+          totalSolved: liveCc.totalSolved,
         }
       : { rating: 0, maxRating: 0, stars: '1★', totalSolved: 0 };
 
@@ -878,24 +963,34 @@ exports.syncCodingProfile = async (req, res, next) => {
       codechef: codechefData,
     });
 
-    // Check if the user placed their verificationCode in their LeetCode or Codeforces bio/name
-    const combinedBio = `${lcStats?.bioText || ''} ${cfStats?.bioText || ''}`.toUpperCase();
-    const isVerifiedCoder =
-      Boolean(userDoc.codingProfiles?.isVerifiedCoder) ||
-      (verificationCode && combinedBio.includes(verificationCode.toUpperCase()));
+    const prevHandles = userDoc.codingProfiles?.handles || {};
+    const nextHandles = {
+      leetcode: liveLc?.handle || '',
+      codeforces: liveCf?.handle || '',
+      codechef: liveCc?.handle || '',
+    };
+    const handlesChanged =
+      (prevHandles.leetcode || '').toLowerCase() !== nextHandles.leetcode.toLowerCase() ||
+      (prevHandles.codeforces || '').toLowerCase() !== nextHandles.codeforces.toLowerCase() ||
+      (prevHandles.codechef || '').toLowerCase() !== nextHandles.codechef.toLowerCase();
+
+    // Check if the user placed their verificationCode in their live LeetCode or Codeforces bio/name
+    const combinedBio = `${liveLc?.bioText || ''} ${liveCf?.bioText || ''}`.toUpperCase();
+    const verifiedNow = Boolean(
+      verificationCode && combinedBio.includes(verificationCode.toUpperCase())
+    );
+    const isVerifiedCoder = handlesChanged
+      ? verifiedNow
+      : Boolean(userDoc.codingProfiles?.isVerifiedCoder) || verifiedNow;
 
     const wasFirstSync = !userDoc.codingProfiles?.lastSyncedAt;
 
-    if (collegeName && collegeName.trim()) {
-      userDoc.collegeName = collegeName.trim();
+    if (typeof collegeName === 'string' && collegeName.trim()) {
+      userDoc.collegeName = collegeName.trim().slice(0, 120);
     }
 
     userDoc.codingProfiles = {
-      handles: {
-        leetcode: lcStats?.handle || cleanLc,
-        codeforces: cfStats?.handle || cleanCf,
-        codechef: ccStats?.handle || cleanCc,
-      },
+      handles: nextHandles,
       leetcode: leetcodeData,
       codeforces: codeforcesData,
       codechef: codechefData,

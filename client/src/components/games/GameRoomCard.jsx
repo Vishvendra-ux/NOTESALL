@@ -14,6 +14,7 @@ import {
   EyeOff,
   Share2,
 } from 'lucide-react';
+import { toSafeHttpUrl } from '../../utils/url';
 
 const GAME_THEMES = {
   bgmi: {
@@ -380,7 +381,7 @@ export default function GameRoomCard({
                 title={`${p.name} ${p.college ? `(${p.college})` : ''}`}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                {p.name.split(' ')[0]}
+                {(p.name || 'Player').split(' ')[0]}
               </span>
             ))}
             {!isFull && (
@@ -402,9 +403,9 @@ export default function GameRoomCard({
           🌐 {room.serverRegion || 'India'}
         </span>
         {/* Issue 11 Fix: Actionable link styling distinct from passive metadata */}
-        {room.discordOrLink && (
+        {toSafeHttpUrl(room.discordOrLink) && (
           <a
-            href={room.discordOrLink}
+            href={toSafeHttpUrl(room.discordOrLink)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-bold shadow-2xs hover:shadow transition"
